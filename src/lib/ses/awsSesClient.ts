@@ -18,7 +18,6 @@ export interface AwsSesEnvStatus {
   configured: boolean
   region: string
   fromEmail: string
-  replyTo: string
   missingVars: string[]
   hasCloudflareD1: boolean
   missingCloudflareVars: string[]
@@ -68,12 +67,11 @@ const SOCIAL_LINKS = [
   },
 ]
 
-export function getAwsSesEnvStatus(overrideFrom?: string, overrideReplyTo?: string): AwsSesEnvStatus {
+export function getAwsSesEnvStatus(overrideFrom?: string): AwsSesEnvStatus {
   const region = (process.env.AWS_SES_REGION || process.env.AWS_REGION || 'us-east-1').trim()
   const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim()
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()
   const fromEmail = (overrideFrom || process.env.AWS_SES_FROM_EMAIL || '').trim()
-  const replyTo = (overrideReplyTo || process.env.AWS_SES_REPLY_TO || 'support@producertoy.com').trim()
 
   const missingVars: string[] = []
   if (!accessKeyId) missingVars.push('AWS_ACCESS_KEY_ID')
@@ -92,7 +90,6 @@ export function getAwsSesEnvStatus(overrideFrom?: string, overrideReplyTo?: stri
     configured: Boolean(accessKeyId && secretAccessKey && fromEmail),
     region,
     fromEmail: fromEmail || 'newsletter@mail.producertoy.com',
-    replyTo,
     missingVars,
     hasCloudflareD1: missingCloudflareVars.length === 0,
     missingCloudflareVars,
@@ -631,7 +628,7 @@ export function buildWeeklyNewsletterContent(params: {
       '{{INTRO_TEXT}}': escapeHtml(introText),
       '{{CTA_LABEL}}': escapeHtml(ctaLabel),
       '{{FOOTER_NOTE}}': escapeHtml(footerNote),
-      '{{SUPPORT_EMAIL}}': escapeHtml(params.settings.reply_to || 'support@producertoy.com'),
+      '{{SUPPORT_EMAIL}}': 'support@producertoy.com',
       '{{HERO_DEAL_HTML}}': heroHtml,
       '{{DEALS_HTML}}': gridHtml,
       '{{UNSUBSCRIBE_URL}}': params.unsubscribeUrl,
@@ -639,7 +636,7 @@ export function buildWeeklyNewsletterContent(params: {
 
     // Ensure RFC 8058 / CAN-SPAM unsubscribe link always exists if missing from custom markup
     if (!custom.includes(params.unsubscribeUrl)) {
-      const unsubBar = `<div style="background:#0b0b0d;padding:16px;text-align:center;font-family:Arial,sans-serif;font-size:11px;color:#71717a;border-top:1px solid #202024;"><a href="${params.unsubscribeUrl}" style="color:#d4d4d8;text-decoration:underline;">Unsubscribe</a> &bull; <a href="mailto:${escapeHtml(params.settings.reply_to || 'support@producertoy.com')}" style="color:#a1a1aa;text-decoration:underline;">Support</a></div>`
+      const unsubBar = `<div style="background:#0b0b0d;padding:16px;text-align:center;font-family:Arial,sans-serif;font-size:11px;color:#71717a;border-top:1px solid #202024;"><a href="${params.unsubscribeUrl}" style="color:#d4d4d8;text-decoration:underline;">Unsubscribe</a> &bull; <a href="mailto:support@producertoy.com" style="color:#a1a1aa;text-decoration:underline;">Support</a></div>`
       custom = custom.includes('</body>') ? custom.replace('</body>', `${unsubBar}</body>`) : `${custom}${unsubBar}`
     }
     html = custom
@@ -728,7 +725,6 @@ export function buildWeeklyNewsletterContent(params: {
 
           ${renderProducerToyFooterHtml({
             unsubscribeUrl: params.unsubscribeUrl,
-            replyTo: params.settings.reply_to,
             footerNote,
           })}
         </table>
@@ -750,7 +746,7 @@ export function buildWeeklyNewsletterContent(params: {
           .join('\n')
       : ''
 
-  const text = `${headline} (${weekDate})\n\n${introText}${dealsText}\n\nStore: https://producertoy.com\nNews: https://news.producertoy.com\nSupport: ${params.settings.reply_to || 'support@producertoy.com'}\nUnsubscribe: ${params.unsubscribeUrl}`
+  const text = `${headline} (${weekDate})\n\n${introText}${dealsText}\n\nStore: https://producertoy.com\nNews: https://news.producertoy.com\nSupport: support@producertoy.com\nUnsubscribe: ${params.unsubscribeUrl}`
 
   return { subject, html, text }
 }
@@ -875,7 +871,6 @@ export async function sendSingleEmailViaSes(params: {
   html: string
   text: string
   fromAddress: string
-  replyTo?: string
   unsubscribeUrl: string
 }): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
@@ -883,7 +878,6 @@ export async function sendSingleEmailViaSes(params: {
     const res = await client.send(
       new SendEmailCommand({
         FromEmailAddress: params.fromAddress,
-        ReplyToAddresses: params.replyTo ? [params.replyTo] : undefined,
         Destination: { ToAddresses: [params.to] },
         Content: {
           Simple: {
@@ -915,7 +909,6 @@ export async function sendNewsletterBatchViaSes(params: {
   deals?: NewsletterDealItem[]
   fromName: string
   fromEmail: string
-  replyTo?: string
   renderEmail?: (unsubscribeUrl: string) => { html: string; text: string; subject?: string }
 }): Promise<{ sentCount: number; failedCount: number; errors: string[] }> {
   const cleanRecipients = Array.from(
@@ -947,7 +940,6 @@ export async function sendNewsletterBatchViaSes(params: {
               deals: params.deals,
               unsubscribeUrl: unsubUrl,
               senderName: params.fromName,
-              replyTo: params.replyTo,
             })
         return sendSingleEmailViaSes({
           to: recipient,
@@ -955,7 +947,6 @@ export async function sendNewsletterBatchViaSes(params: {
           html: rendered.html,
           text: rendered.text,
           fromAddress,
-          replyTo: params.replyTo,
           unsubscribeUrl: unsubUrl,
         })
       })

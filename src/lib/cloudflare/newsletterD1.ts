@@ -39,7 +39,6 @@ export interface NewsletterSettings {
   weekly_deals_last_sent_at: string | null
   from_name: string
   from_email: string
-  reply_to: string
   weekly_template_mode: WeeklyTemplateMode
   weekly_layout_style: WeeklyLayoutStyle
   weekly_subject_template: string
@@ -311,7 +310,6 @@ export async function getNewsletterSettingsD1(cfg: D1Config): Promise<Newsletter
     weekly_deals_last_sent_at: map.get('weekly_deals_last_sent_at') || null,
     from_name: map.get('from_name') || 'Producer Toy',
     from_email: map.get('from_email') || process.env.AWS_SES_FROM_EMAIL?.trim() || 'newsletter@mail.producertoy.com',
-    reply_to: map.get('reply_to') || process.env.AWS_SES_REPLY_TO?.trim() || 'support@producertoy.com',
     weekly_template_mode: modeRaw === 'custom_html' ? 'custom_html' : 'default_builder',
     weekly_layout_style: layoutRaw === 'magazine_list' ? 'magazine_list' : 'hero_grid',
     weekly_subject_template:
@@ -355,9 +353,6 @@ export async function saveNewsletterSettingsD1(
   }
   if (typeof updates.from_email === 'string') {
     pairs.push(['from_email', updates.from_email.trim()])
-  }
-  if (typeof updates.reply_to === 'string') {
-    pairs.push(['reply_to', updates.reply_to.trim()])
   }
   if (updates.weekly_template_mode === 'default_builder' || updates.weekly_template_mode === 'custom_html') {
     pairs.push(['weekly_template_mode', updates.weekly_template_mode])

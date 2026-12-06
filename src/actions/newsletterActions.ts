@@ -63,7 +63,6 @@ export async function getNewsletterOverviewAction(): Promise<{
       weekly_deals_last_sent_at: null,
       from_name: 'Producer Toy',
       from_email: process.env.AWS_SES_FROM_EMAIL?.trim() || 'newsletter@mail.producertoy.com',
-      reply_to: process.env.AWS_SES_REPLY_TO?.trim() || 'support@producertoy.com',
       ...DEFAULT_WEEKLY_TEMPLATE_FIELDS,
     }
 
@@ -98,7 +97,7 @@ export async function getNewsletterOverviewAction(): Promise<{
         subscribers,
         stats: computeSubscriberStats(subscribers),
         settings,
-        sesEnv: getAwsSesEnvStatus(settings.from_email, settings.reply_to),
+        sesEnv: getAwsSesEnvStatus(settings.from_email),
         d1Error: null,
         staffEmail: staff.email,
       },
@@ -318,7 +317,6 @@ export async function sendTestNewsletterAction(params: {
     const settings = cfg ? await getNewsletterSettingsD1(cfg) : null
     const fromEmail = settings?.from_email || process.env.AWS_SES_FROM_EMAIL?.trim() || ''
     const fromName = settings?.from_name || 'Producer Toy'
-    const replyTo = settings?.reply_to || process.env.AWS_SES_REPLY_TO?.trim() || 'support@producertoy.com'
 
     if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY || !fromEmail) {
       return {
@@ -337,7 +335,6 @@ export async function sendTestNewsletterAction(params: {
       deals,
       unsubscribeUrl: unsubUrl,
       senderName: fromName,
-      replyTo,
     })
 
     const fromAddress = fromEmail.includes('<') ? fromEmail : `${fromName} <${fromEmail}>`
@@ -347,7 +344,6 @@ export async function sendTestNewsletterAction(params: {
       html,
       text,
       fromAddress,
-      replyTo,
       unsubscribeUrl: unsubUrl,
     })
 
@@ -396,7 +392,7 @@ export async function sendNewsletterCampaignAction(params: {
     }
 
     const settings = await getNewsletterSettingsD1(cfg)
-    const sesStatus = getAwsSesEnvStatus(settings.from_email, settings.reply_to)
+    const sesStatus = getAwsSesEnvStatus(settings.from_email)
     if (!sesStatus.configured) {
       return {
         success: false,
@@ -427,7 +423,6 @@ export async function sendNewsletterCampaignAction(params: {
       deals,
       fromName: settings.from_name,
       fromEmail: sesStatus.fromEmail,
-      replyTo: sesStatus.replyTo,
     })
 
     if (params.campaignType === 'weekly_deals' && batchRes.sentCount > 0) {
@@ -490,7 +485,6 @@ export async function previewWeeklyNewsletterTemplateAction(
           weekly_deals_last_sent_at: null,
           from_name: 'Producer Toy',
           from_email: process.env.AWS_SES_FROM_EMAIL?.trim() || 'newsletter@mail.producertoy.com',
-          reply_to: process.env.AWS_SES_REPLY_TO?.trim() || 'support@producertoy.com',
           ...DEFAULT_WEEKLY_TEMPLATE_FIELDS,
         }
 
@@ -563,7 +557,7 @@ export async function sendWeeklyTemplateTestAction(params: {
       ...(params.templateOverrides || {}),
     }
 
-    const sesStatus = getAwsSesEnvStatus(effective.from_email, effective.reply_to)
+    const sesStatus = getAwsSesEnvStatus(effective.from_email)
     if (!sesStatus.configured) {
       return {
         success: false,
@@ -589,7 +583,6 @@ export async function sendWeeklyTemplateTestAction(params: {
       html: rendered.html,
       text: rendered.text,
       fromAddress,
-      replyTo: sesStatus.replyTo,
       unsubscribeUrl: unsubUrl,
     })
 
@@ -626,7 +619,7 @@ export async function runWeeklyDealsNowAction(forceOverride = true) {
       return { success: false, error: 'Weekly Deals automation is toggled OFF.' }
     }
 
-    const sesStatus = getAwsSesEnvStatus(settings.from_email, settings.reply_to)
+    const sesStatus = getAwsSesEnvStatus(settings.from_email)
     if (!sesStatus.configured) {
       return {
         success: false,
@@ -655,7 +648,6 @@ export async function runWeeklyDealsNowAction(forceOverride = true) {
       deals,
       fromName: settings.from_name,
       fromEmail: sesStatus.fromEmail,
-      replyTo: sesStatus.replyTo,
       renderEmail: (unsubUrl) =>
         buildWeeklyNewsletterContent({
           settings,

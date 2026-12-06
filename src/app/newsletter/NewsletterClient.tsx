@@ -95,7 +95,6 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
   const [weeklyHourUtc, setWeeklyHourUtc] = useState(initialData.settings.weekly_deals_hour_utc)
   const [fromName, setFromName] = useState(initialData.settings.from_name)
   const [fromEmail, setFromEmail] = useState(initialData.settings.from_email)
-  const [replyTo, setReplyTo] = useState(initialData.settings.reply_to)
   const [weeklyTemplateMode, setWeeklyTemplateMode] = useState<WeeklyTemplateMode>(
     initialData.settings.weekly_template_mode || 'default_builder'
   )
@@ -161,7 +160,6 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
     setWeeklyHourUtc(s.weekly_deals_hour_utc)
     setFromName(s.from_name)
     setFromEmail(s.from_email)
-    setReplyTo(s.reply_to)
     setWeeklyTemplateMode(s.weekly_template_mode || 'default_builder')
     setWeeklyLayoutStyle(s.weekly_layout_style || 'hero_grid')
     setWeeklySubjectTemplate(s.weekly_subject_template || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_subject_template)
@@ -193,7 +191,6 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
     weekly_deals_hour_utc: weeklyHourUtc,
     from_name: fromName,
     from_email: fromEmail,
-    reply_to: replyTo,
     weekly_template_mode: weeklyTemplateMode,
     weekly_layout_style: weeklyLayoutStyle,
     weekly_subject_template: weeklySubjectTemplate,
@@ -238,7 +235,6 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
     weeklyMaxDeals,
     weeklyFooterNote,
     weeklyCustomHtml,
-    replyTo,
   ])
 
   const filteredSubscribers = useMemo(() => {
@@ -640,7 +636,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
             </div>
           </div>
           <div className="pt-2 border-t border-[#262626] flex items-center justify-between text-[10px] text-zinc-400 font-mono">
-            <span className="truncate mr-2">Reply-To: {data.sesEnv.replyTo}</span>
+            <span className="truncate mr-2">{data.sesEnv.hasCloudflareD1 ? 'Cloudflare D1 Synced' : 'Cloudflare D1 Missing'}</span>
             <button
               type="button"
               onClick={() => setActiveTab('setup')}
@@ -1222,7 +1218,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
                   Sender Name
@@ -1239,20 +1235,9 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                   AWS Verified From
                 </label>
                 <input
-                  type="email"
+                  type="text"
                   value={fromEmail}
                   onChange={(e) => setFromEmail(e.target.value)}
-                  className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
-                  Reply-To Support
-                </label>
-                <input
-                  type="email"
-                  value={replyTo}
-                  onChange={(e) => setReplyTo(e.target.value)}
                   className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
                 />
               </div>

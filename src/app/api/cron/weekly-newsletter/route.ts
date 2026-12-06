@@ -75,7 +75,7 @@ async function handleWeeklyCron(req: NextRequest) {
     }
   }
 
-  const sesStatus = getAwsSesEnvStatus(settings.from_email, settings.reply_to)
+  const sesStatus = getAwsSesEnvStatus(settings.from_email)
   if (!sesStatus.configured) {
     return NextResponse.json(
       { error: `AWS SES not configured. Missing: ${sesStatus.missingVars.join(', ')}` },
@@ -104,7 +104,6 @@ async function handleWeeklyCron(req: NextRequest) {
     deals,
     fromName: settings.from_name,
     fromEmail: sesStatus.fromEmail,
-    replyTo: sesStatus.replyTo,
     renderEmail: (unsubUrl) =>
       buildWeeklyNewsletterContent({
         settings,
