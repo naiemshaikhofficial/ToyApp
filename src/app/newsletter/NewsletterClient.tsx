@@ -20,6 +20,8 @@ import {
   Check,
   X,
   Copy,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import {
   addNewsletterSubscriberAction,
@@ -61,6 +63,8 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
   const [searchQuery, setSearchQuery] = useState('')
   const [siteFilter, setSiteFilter] = useState<'all' | NewsletterSite>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'subscribed' | 'unsubscribed'>('all')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
   const [newEmail, setNewEmail] = useState('')
   const [addingEmail, setAddingEmail] = useState(false)
 
@@ -128,6 +132,17 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
       return true
     })
   }, [data.subscribers, searchQuery, siteFilter, statusFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredSubscribers.length / pageSize))
+  const safePage = Math.min(currentPage, totalPages)
+  const pagedSubscribers = useMemo(() => {
+    const start = (safePage - 1) * pageSize
+    return filteredSubscribers.slice(start, start + pageSize)
+  }, [filteredSubscribers, safePage, pageSize])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, siteFilter, statusFilter, pageSize])
 
   const recipientTargetCount = useMemo(() => {
     return data.subscribers.filter(
@@ -320,14 +335,14 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
           className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
             notice.type === 'success'
               ? 'bg-[#181818] border-white/25 text-white'
-              : 'bg-red-950/40 border-red-500/40 text-red-200'
+              : 'bg-[#1a1a1a] border-[#383838] text-zinc-200'
           }`}
         >
           <div className="flex items-center gap-2">
             {notice.type === 'success' ? (
               <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
             ) : (
-              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-zinc-300 shrink-0" />
             )}
             <span>{notice.text}</span>
           </div>
@@ -343,11 +358,11 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
 
       {/* Cloudflare D1 Env Notice if Missing in Local/Deployment */}
       {data.d1Error && (
-        <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-500/40 text-amber-200 text-xs flex items-start gap-3">
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+        <div className="p-4 rounded-xl bg-[#181818] border border-[#383838] text-zinc-200 text-xs flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-zinc-300 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <p className="font-bold text-amber-100">Cloudflare D1 Configuration Needed in ToyApp</p>
-            <p>{data.d1Error}</p>
+            <p className="font-bold text-white">Cloudflare D1 Configuration Needed in ToyApp</p>
+            <p className="text-zinc-400">{data.d1Error}</p>
           </div>
         </div>
       )}
@@ -447,7 +462,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
             <div className="flex items-center gap-2">
               <span
                 className={`w-2 h-2 rounded-full ${
-                  data.sesEnv.configured ? 'bg-white' : 'bg-amber-400'
+                  data.sesEnv.configured ? 'bg-white' : 'bg-zinc-500'
                 }`}
               />
               <span className="text-sm font-bold text-white">
@@ -596,14 +611,14 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#242424]">
-                  {filteredSubscribers.length === 0 ? (
+                  {pagedSubscribers.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-zinc-500">
                         No subscribers match the current filter.
                       </td>
                     </tr>
                   ) : (
-                    filteredSubscribers.map((sub) => {
+                    pagedSubscribers.map((sub) => {
                       const siteInfo = SITE_LABELS[sub.site] || SITE_LABELS.news
                       return (
                         <tr key={sub.email} className="hover:bg-[#1a1a1a] transition-colors">
@@ -642,7 +657,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                               <button
                                 type="button"
                                 onClick={() => handleDeleteSub(sub.email)}
-                                className="p-1.5 rounded bg-[#181818] hover:bg-red-950/50 border border-[#2c2c2c] text-zinc-400 hover:text-red-300 cursor-pointer"
+                                className="p-1.5 rounded bg-[#181818] hover:bg-[#2a2a2a] border border-[#2c2c2c] text-zinc-400 hover:text-white cursor-pointer"
                                 title="Delete permanently"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -655,6 +670,72 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                   )}
                 </tbody>
               </table>
+            </div>
+
+            {/* Mandatory Numbered Pagination Bar (per ToyApp AGENTS.md) */}
+            <div className="px-4 py-3 border-t border-[#242424] bg-[#161616] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3 text-zinc-400 font-mono text-[11px]">
+                <span>
+                  Showing{' '}
+                  <strong className="text-white">
+                    {filteredSubscribers.length === 0 ? 0 : (safePage - 1) * pageSize + 1}
+                  </strong>
+                  -
+                  <strong className="text-white">
+                    {Math.min(safePage * pageSize, filteredSubscribers.length)}
+                  </strong>{' '}
+                  of <strong className="text-white">{filteredSubscribers.length}</strong>
+                </span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  aria-label="Rows per page"
+                  className="bg-[#121212] border border-[#2a2a2a] rounded px-2 py-1 text-[11px] text-zinc-200 font-mono"
+                >
+                  {[10, 15, 25, 50].map((n) => (
+                    <option key={n} value={n}>
+                      {n} / page
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded bg-[#1a1a1a] border border-[#2a2a2a] text-zinc-300 hover:text-white disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ChevronLeft className="w-3 h-3" />
+                  <span>Prev</span>
+                </button>
+                {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                  .slice(Math.max(0, safePage - 3), Math.min(totalPages, safePage + 2))
+                  .map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setCurrentPage(p)}
+                      className={`px-2.5 py-1 rounded font-mono text-[11px] border cursor-pointer ${
+                        p === safePage
+                          ? 'bg-white text-black border-white font-bold'
+                          : 'bg-[#1a1a1a] text-zinc-400 border-[#2a2a2a] hover:text-white'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-2.5 py-1 rounded bg-[#1a1a1a] border border-[#2a2a2a] text-zinc-300 hover:text-white disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -918,7 +999,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                         <td className="py-2.5 px-4 text-white font-medium">
                           {c.subject}
                           {c.error_summary && (
-                            <div className="text-[10px] text-red-400 font-mono truncate max-w-md mt-0.5">
+                            <div className="text-[10px] text-zinc-400 font-mono truncate max-w-md mt-0.5">
                               {c.error_summary}
                             </div>
                           )}
@@ -930,7 +1011,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                         <td className="py-2.5 px-4 font-mono text-white">
                           {c.sent_count}/{c.total_recipients}
                           {c.failed_count > 0 && (
-                            <span className="text-red-400 ml-1">({c.failed_count} failed)</span>
+                            <span className="text-zinc-400 ml-1">({c.failed_count} failed)</span>
                           )}
                         </td>
                         <td className="py-2.5 px-4 font-mono text-[11px] text-zinc-400">
@@ -1132,8 +1213,8 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                   <span
                     className={`text-[10px] font-mono px-2 py-0.5 rounded ${
                       item.ok
-                        ? 'bg-white/10 text-white border border-white/20'
-                        : 'bg-amber-950/50 text-amber-300 border border-amber-500/30'
+                        ? 'bg-white text-black font-bold'
+                        : 'bg-[#202020] text-zinc-400 border border-[#323232]'
                     }`}
                   >
                     {item.ok ? 'READY' : 'MISSING'}
@@ -1166,7 +1247,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                     )}
                   </div>
                 ) : (
-                  <p className="text-red-300 text-[11px] font-mono">{sesDiag.error}</p>
+                  <p className="text-zinc-300 text-[11px] font-mono">{sesDiag.error}</p>
                 )}
               </div>
             )}

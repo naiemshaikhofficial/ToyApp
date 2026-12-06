@@ -25,7 +25,7 @@ export default async function NewsletterPage({
       />
 
       {!res.success && (
-        <div className="mx-6 sm:mx-8 mt-6 p-4 rounded-xl bg-red-950/40 border border-red-500/40 text-red-200 text-xs flex items-center justify-between gap-4">
+        <div className="mx-6 sm:mx-8 mt-6 p-4 rounded-xl bg-[#1a1a1a] border border-white/25 text-zinc-200 text-xs flex items-center justify-between gap-4">
           <span>{res.error || 'Authentication or session error loading newsletter panel.'}</span>
           <a
             href="/login"
