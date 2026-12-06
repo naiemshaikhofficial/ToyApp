@@ -36,6 +36,7 @@ import {
   inviteBrandOwnerAction,
   getBrandOwnerAndInviteStatusAction,
   revokeBrandInviteAction,
+  adminReviewBrandComplianceDocAction,
 } from '@/actions/brandActions'
 
 interface BrandsClientProps {
@@ -76,6 +77,49 @@ export function BrandsClient({ initialBrands, totalBrands }: BrandsClientProps) 
   const [activeTab, setActiveTab] = useState<'brands' | 'verification'>('brands')
   const [verificationFilter, setVerificationFilter] = useState<'all' | 'pending' | 'verified'>('all')
   const [verifyingId, setVerifyingId] = useState<string | null>(null)
+
+  // Document Review State
+  const [reviewingDocId, setReviewingDocId] = useState<string | null>(null)
+  const [rejectPromptDocId, setRejectPromptDocId] = useState<string | null>(null)
+  const [adminRejectReason, setAdminRejectReason] = useState<string>('')
+
+  const handleReviewDocument = async (
+    brandId: string,
+    documentId: string,
+    decision: 'verified' | 'rejected',
+    reason?: string
+  ) => {
+    setReviewingDocId(documentId)
+    try {
+      const res = await adminReviewBrandComplianceDocAction({
+        brandId,
+        documentId,
+        decision,
+        rejectionReason: reason,
+        staffEmail: 'naiemshaikhofficial@gmail.com',
+      })
+      if (res.success && res.payoutDetails) {
+        setSelectedBrand((prev: any) =>
+          prev && prev.id === brandId ? { ...prev, payout_details: res.payoutDetails } : prev
+        )
+        setBrands((prev) =>
+          prev.map((b) => (b.id === brandId ? { ...b, payout_details: res.payoutDetails } : b))
+        )
+        setMessage({
+          text: `Document review saved: marked as ${decision}.`,
+          type: 'success',
+        })
+      } else {
+        setMessage({ text: res.error || 'Failed to review document', type: 'error' })
+      }
+    } catch (err: any) {
+      setMessage({ text: err.message || 'Error reviewing document', type: 'error' })
+    } finally {
+      setReviewingDocId(null)
+      setRejectPromptDocId(null)
+      setAdminRejectReason('')
+    }
+  }
 
   React.useEffect(() => {
     const handleUrlSync = () => {
@@ -586,6 +630,12 @@ export function BrandsClient({ initialBrands, totalBrands }: BrandsClientProps) 
                               </>
                             )}
                           </span>
+
+                          {brand.payout_details?.documents?.some((d: any) => d.status === 'under_review') && (
+                            <span className="text-[9px] font-mono px-2 py-0.5 rounded border border-[#3e3e48] bg-[#222228] text-zinc-200 font-bold">
+                              DOCS PENDING REVIEW
+                            </span>
+                          )}
                         </div>
 
                         <div className="text-xs text-zinc-400 mt-1 flex flex-wrap items-center gap-3 font-mono">
@@ -598,6 +648,14 @@ export function BrandsClient({ initialBrands, totalBrands }: BrandsClientProps) 
                           </span>
                           <span>•</span>
                           <span>Terms: {brand.contract_version || 'v2.4'}</span>
+                          <span>•</span>
+                          <span className="text-zinc-300">
+                            {brand.payout_details?.compliance_tier === 'tier_3_company'
+                              ? 'Tier 3 Corporate'
+                              : brand.payout_details?.compliance_tier === 'tier_2_verified'
+                              ? 'Tier 2 Verified'
+                              : 'Tier 1 Starter'}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -847,6 +905,153 @@ export function BrandsClient({ initialBrands, totalBrands }: BrandsClientProps) 
                   {selectedBrand.brand_members?.[0]?.revenue_share_percent || 70}% Creator / 30% Platform
                 </div>
               </div>
+            </div>
+
+            {/* Tax & Identity Compliance Documents Review */}
+            <div className="p-4 rounded-xl bg-[#141414] border border-[#262626] space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-1.5 h-1.5 rounded-full bg-white" />
+                  <span className="text-[11px] font-mono uppercase font-bold text-white tracking-wider">
+                    Tax &amp; Identity Verification Documents
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1f1f23] text-zinc-300 border border-[#2e2e36]">
+                  {selectedBrand.payout_details?.compliance_tier === 'tier_3_company'
+                    ? 'Tier 3 • Corporate Studio'
+                    : selectedBrand.payout_details?.compliance_tier === 'tier_2_verified'
+                    ? 'Tier 2 • Tax Verified'
+                    : 'Tier 1 • Starter Creator'}
+                </span>
+              </div>
+
+              {selectedBrand.payout_details?.documents &&
+              selectedBrand.payout_details.documents.length > 0 ? (
+                <div className="space-y-2.5">
+                  {selectedBrand.payout_details.documents.map((doc: any) => {
+                    const isUnderReview = doc.status === 'under_review'
+                    const isVerified = doc.status === 'verified'
+                    const isRejected = doc.status === 'rejected'
+                    const isReviewing = reviewingDocId === doc.id
+                    const isRejectPromptOpen = rejectPromptDocId === doc.id
+
+                    return (
+                      <div
+                        key={doc.id}
+                        className="p-3 rounded-lg bg-[#181818] border border-[#262626] space-y-2.5 text-xs"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-semibold text-white truncate max-w-xs">{doc.title}</span>
+                              <span
+                                className={`text-[9px] font-mono px-2 py-0.5 rounded uppercase font-bold border ${
+                                  isVerified
+                                    ? 'bg-white text-black border-white'
+                                    : isUnderReview
+                                    ? 'bg-[#222228] text-zinc-300 border-[#383844]'
+                                    : 'bg-[#281818] text-zinc-400 border-[#402020]'
+                                }`}
+                              >
+                                {isVerified ? 'VERIFIED' : isUnderReview ? 'PENDING REVIEW' : 'REJECTED'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono text-zinc-500 flex items-center gap-2 flex-wrap">
+                              <span>Type: {doc.documentType?.toUpperCase()}</span>
+                              {doc.taxId && <span>• ID: {doc.taxId}</span>}
+                              {doc.submittedAt && (
+                                <span>• Submitted: {new Date(doc.submittedAt).toLocaleDateString()}</span>
+                              )}
+                              {doc.verifiedBy && (
+                                <span>• Verified By: {doc.verifiedBy}</span>
+                              )}
+                            </div>
+                            {doc.rejectionReason && (
+                              <p className="text-[11px] text-zinc-400 font-mono">
+                                Rejection note: {doc.rejectionReason}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {doc.fileUrl && (
+                              <a
+                                href={doc.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-2.5 py-1 rounded bg-[#202020] hover:bg-[#282828] border border-[#333] text-[11px] font-medium text-zinc-300 hover:text-white transition flex items-center gap-1"
+                              >
+                                <ExternalLink className="w-3 h-3 text-zinc-400" />
+                                <span>View File</span>
+                              </a>
+                            )}
+
+                            {!isVerified && (
+                              <button
+                                type="button"
+                                disabled={isReviewing}
+                                onClick={() => handleReviewDocument(selectedBrand.id, doc.id, 'verified')}
+                                className="px-3 py-1 rounded bg-white text-black hover:bg-zinc-200 text-[11px] font-semibold transition disabled:opacity-50 flex items-center gap-1"
+                              >
+                                {isReviewing ? 'Saving...' : 'Confirm & Verify'}
+                              </button>
+                            )}
+
+                            {!isRejected && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isRejectPromptOpen) {
+                                    setRejectPromptDocId(null)
+                                  } else {
+                                    setRejectPromptDocId(doc.id)
+                                    setAdminRejectReason('')
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded bg-[#202020] hover:bg-[#282828] border border-[#333] text-[11px] font-medium text-zinc-400 hover:text-white transition"
+                              >
+                                {isRejectPromptOpen ? 'Cancel' : 'Reject'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Inline Reject Form */}
+                        {isRejectPromptOpen && (
+                          <div className="pt-2 border-t border-[#2a2a2a] flex items-center gap-2">
+                            <input
+                              type="text"
+                              placeholder="Reason for revision/rejection (e.g. illegible signature, invalid tax ID)..."
+                              value={adminRejectReason}
+                              onChange={(e) => setAdminRejectReason(e.target.value)}
+                              className="epic-input text-xs py-1 flex-1"
+                            />
+                            <button
+                              type="button"
+                              disabled={isReviewing}
+                              onClick={() =>
+                                handleReviewDocument(
+                                  selectedBrand.id,
+                                  doc.id,
+                                  'rejected',
+                                  adminRejectReason.trim() || 'Rejected by platform admin'
+                                )
+                              }
+                              className="px-3 py-1 rounded bg-[#2a1c1c] text-zinc-200 hover:bg-[#342222] border border-[#482828] text-xs font-semibold transition"
+                            >
+                              Confirm Rejection
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="p-3 rounded-lg bg-[#181818] border border-[#262626] text-xs text-zinc-500 font-mono">
+                  No statutory tax or compliance documents submitted yet by this creator (Optional for Indie creators).
+                </div>
+              )}
             </div>
 
             {/* Brand Owner & Creator Portal Invitation */}

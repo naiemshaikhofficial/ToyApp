@@ -482,3 +482,104 @@ export async function revokeBrandInviteAction(params: {
   }
 }
 
+/**
+ * Platform Admin confirms, verifies or requests revision for a creator's compliance document
+ */
+export async function adminReviewBrandComplianceDocAction(params: {
+  brandId: string
+  documentId: string
+  decision: 'verified' | 'rejected'
+  rejectionReason?: string
+  staffEmail?: string
+}) {
+  try {
+    const staff = await requireAuthenticatedStaff('brands')
+    const effectiveStaffEmail = staff.email || params.staffEmail || 'staff@producertoy.com'
+    const supabase = getAdminClient()
+
+    const { data: brand, error: brandErr } = await supabase
+      .from('brands')
+      .select('id, name, payout_details')
+      .eq('id', params.brandId)
+      .single()
+
+    if (brandErr || !brand) {
+      return { success: false, error: 'Brand record not found' }
+    }
+
+    const payout = (brand.payout_details as Record<string, any>) || {}
+    const existingDocs: any[] = Array.isArray(payout.documents) ? payout.documents : []
+
+    let targetDoc: any = null
+    const updatedDocs = existingDocs.map((doc: any) => {
+      if (doc.id === params.documentId) {
+        targetDoc = {
+          ...doc,
+          status: params.decision,
+          verifiedAt: params.decision === 'verified' ? new Date().toISOString() : null,
+          verifiedBy: effectiveStaffEmail,
+          rejectionReason: params.decision === 'rejected' ? params.rejectionReason || 'Rejected by Admin' : null,
+        }
+        return targetDoc
+      }
+      return doc
+    })
+
+    if (!targetDoc) {
+      return { success: false, error: 'Document record not found in brand documents' }
+    }
+
+    // Recalculate tier
+    const verifiedDocs = updatedDocs.filter((d: any) => d.status === 'verified')
+    const hasCompanyDoc = verifiedDocs.some(
+      (d: any) => d.documentType === 'incorporation' || d.documentType === 'gst' || d.documentType === 'w8bene'
+    )
+    const hasTaxDoc = verifiedDocs.some(
+      (d: any) =>
+        d.documentType === 'w8ben' ||
+        d.documentType === 'pan' ||
+        d.documentType === 'tax_id' ||
+        d.documentType === 'gov_id'
+    )
+    const newTier = hasCompanyDoc ? 'tier_3_company' : hasTaxDoc ? 'tier_2_verified' : 'tier_1_starter'
+
+    const updatedPayout = {
+      ...payout,
+      compliance_tier: newTier,
+      documents: updatedDocs,
+    }
+
+    const { error: updateErr } = await supabase
+      .from('brands')
+      .update({ payout_details: updatedPayout })
+      .eq('id', params.brandId)
+
+    if (updateErr) throw updateErr
+
+    await logAdminActivity({
+      staff_email: effectiveStaffEmail,
+      action: params.decision === 'verified' ? 'BRAND_COMPLIANCE_VERIFIED' : 'BRAND_COMPLIANCE_REJECTED',
+      target_type: 'brand',
+      target_id: params.brandId,
+      details: {
+        documentId: params.documentId,
+        documentType: targetDoc.documentType,
+        decision: params.decision,
+        rejectionReason: params.rejectionReason,
+      },
+    })
+
+    revalidatePath('/brands')
+
+    return {
+      success: true,
+      document: targetDoc,
+      complianceTier: newTier,
+      payoutDetails: updatedPayout,
+    }
+  } catch (err: any) {
+    console.error('adminReviewBrandComplianceDocAction error:', err)
+    return { success: false, error: err.message || 'Failed to review document' }
+  }
+}
+
