@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getTursoClient } from '@/lib/turso/client'
+import { selectWeeklyNewsletterDeals } from '@/lib/turso/weeklyDealsSource'
 import {
   getAllSubscribersDedupedD1,
   getD1NewsletterConfig,
@@ -7,12 +7,15 @@ import {
   saveNewsletterSettingsD1,
 } from '@/lib/cloudflare/newsletterD1'
 import {
+  buildUnsubscribeUrl,
+  buildWeeklyNewsletterContent,
   getAwsSesEnvStatus,
   sendNewsletterBatchViaSes,
-  type NewsletterDealItem,
 } from '@/lib/ses/awsSesClient'
 
 export const dynamic = 'force-dynamic'
+
+const WEEKDAYS_UTC = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
 
 function isAuthorizedCron(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET?.trim()
@@ -24,28 +27,6 @@ function isAuthorizedCron(req: NextRequest): boolean {
   const querySecret = req.nextUrl.searchParams.get('secret')?.trim()
 
   return bearer === secret || headerSecret === secret || querySecret === secret
-}
-
-async function fetchWeeklyDeals(limit = 5): Promise<NewsletterDealItem[]> {
-  if (!process.env.TURSO_DATABASE_URL?.trim()) return []
-  const client = getTursoClient()
-  const res = await client.execute({
-    sql: `
-      SELECT title, slug, badge, deal_price, deal_regular_price, excerpt
-      FROM news_articles
-      ORDER BY is_featured DESC, published_at DESC, created_at DESC
-      LIMIT ?
-    `,
-    args: [limit],
-  })
-  return (res.rows || []).map((row: any) => ({
-    title: String(row.title || 'Studio Deal'),
-    slug: String(row.slug || ''),
-    badge: String(row.badge || 'HOT DEAL'),
-    dealPrice: row.deal_price ? String(row.deal_price) : null,
-    regularPrice: row.deal_regular_price ? String(row.deal_regular_price) : null,
-    excerpt: row.excerpt ? String(row.excerpt) : null,
-  }))
 }
 
 async function handleWeeklyCron(req: NextRequest) {
@@ -67,15 +48,30 @@ async function handleWeeklyCron(req: NextRequest) {
   }
 
   const force = req.nextUrl.searchParams.get('force') === 'true'
-  if (!force && settings.weekly_deals_last_sent_at) {
-    const lastMs = new Date(settings.weekly_deals_last_sent_at).getTime()
-    const fiveDaysMs = 5 * 24 * 60 * 60 * 1000
-    if (!Number.isNaN(lastMs) && Date.now() - lastMs < fiveDaysMs) {
+  if (!force) {
+    const nowDate = new Date()
+    const currentDay = WEEKDAYS_UTC[nowDate.getUTCDay()]
+    const currentHour = nowDate.getUTCHours()
+    const scheduledDay = (settings.weekly_deals_day || 'friday').toLowerCase()
+    const scheduledHour = Number(settings.weekly_deals_hour_utc ?? 14)
+
+    if (currentDay !== scheduledDay || currentHour !== scheduledHour) {
       return NextResponse.json({
         skipped: true,
-        reason: 'Weekly digest already sent within the last 5 days.',
-        lastSentAt: settings.weekly_deals_last_sent_at,
+        reason: `Schedule check: current UTC slot is ${currentDay} ${currentHour}:00, waiting for ${scheduledDay} ${scheduledHour}:00 UTC.`,
       })
+    }
+
+    if (settings.weekly_deals_last_sent_at) {
+      const lastMs = new Date(settings.weekly_deals_last_sent_at).getTime()
+      const fiveDaysMs = 5 * 24 * 60 * 60 * 1000
+      if (!Number.isNaN(lastMs) && Date.now() - lastMs < fiveDaysMs) {
+        return NextResponse.json({
+          skipped: true,
+          reason: 'Weekly digest already sent within the last 5 days.',
+          lastSentAt: settings.weekly_deals_last_sent_at,
+        })
+      }
     }
   }
 
@@ -93,44 +89,32 @@ async function handleWeeklyCron(req: NextRequest) {
     return NextResponse.json({ skipped: true, reason: 'No active subscribers found.' })
   }
 
-  const deals = await fetchWeeklyDeals(5)
-  const todayLabel = new Date().toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
+  const deals = await selectWeeklyNewsletterDeals(settings.weekly_max_deals || 5)
+  const samplePreview = buildWeeklyNewsletterContent({
+    settings,
+    deals,
+    unsubscribeUrl: buildUnsubscribeUrl('subscriber@producertoy.com'),
   })
-
-  const subject = `This Week's Top VST Deals & Freebies (${todayLabel})`
-  const previewText = 'Hand-picked plugin discounts, free VST drops, and studio guides from Producer Toy.'
-  const headline = 'Weekly Audio Deals & Free VST Roundup'
-  const bulletLines =
-    deals.length > 0
-      ? deals
-          .map(
-            (d) =>
-              `- **${d.title}**${d.dealPrice ? ` — ${d.dealPrice}` : ''} ([View Deal](https://news.producertoy.com/news/${d.slug}))`
-          )
-          .join('\n')
-      : '- Explore the newest VST plugins, freebies & studio tools on [ProducerToy](https://producertoy.com).'
-
-  const bodyText = `Hey Producer,\n\nHere are this week's top hand-picked VST plugin deals and freebies curated for your studio:\n\n## Top Picks This Week\n${bulletLines}`
 
   const batchRes = await sendNewsletterBatchViaSes({
     recipients,
-    subject,
-    previewText,
-    headline,
-    bodyText,
+    subject: samplePreview.subject,
+    headline: settings.weekly_headline,
+    bodyText: settings.weekly_intro_text,
     deals,
     fromName: settings.from_name,
     fromEmail: sesStatus.fromEmail,
     replyTo: sesStatus.replyTo,
+    renderEmail: (unsubUrl) =>
+      buildWeeklyNewsletterContent({
+        settings,
+        deals,
+        unsubscribeUrl: unsubUrl,
+      }),
   })
 
-  const now = new Date().toISOString()
-
   if (batchRes.sentCount > 0) {
-    await saveNewsletterSettingsD1(cfg, { weekly_deals_last_sent_at: now })
+    await saveNewsletterSettingsD1(cfg, { weekly_deals_last_sent_at: new Date().toISOString() })
   }
 
   return NextResponse.json({
@@ -138,6 +122,7 @@ async function handleWeeklyCron(req: NextRequest) {
     totalRecipients: recipients.length,
     sentCount: batchRes.sentCount,
     failedCount: batchRes.failedCount,
+    dealsIncluded: deals.length,
     errors: batchRes.errors,
   })
 }

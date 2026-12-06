@@ -28,15 +28,24 @@ import {
   deleteNewsletterSubscriberAction,
   generateWeeklyDealsDraftAction,
   getNewsletterOverviewAction,
+  previewWeeklyNewsletterTemplateAction,
+  resetWeeklyNewsletterTemplateAction,
   runWeeklyDealsNowAction,
   saveNewsletterSettingsAction,
   sendNewsletterCampaignAction,
   sendTestNewsletterAction,
+  sendWeeklyTemplateTestAction,
   testAwsSesAction,
   updateNewsletterSubscriberStatusAction,
   type NewsletterDashboardPayload,
 } from '@/actions/newsletterActions'
-import type { NewsletterSite, NewsletterSubscriber } from '@/lib/cloudflare/newsletterD1'
+import {
+  DEFAULT_WEEKLY_TEMPLATE_FIELDS,
+  type NewsletterSite,
+  type NewsletterSubscriber,
+  type WeeklyLayoutStyle,
+  type WeeklyTemplateMode,
+} from '@/lib/cloudflare/newsletterD1'
 import type { AwsSesDiagnostic } from '@/lib/ses/awsSesClient'
 
 export type NewsletterTab = 'subscribers' | 'compose' | 'automation' | 'setup'
@@ -80,13 +89,53 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
   const [confirmBroadcast, setConfirmBroadcast] = useState(false)
   const [composerBusy, setComposerBusy] = useState<'draft' | 'test' | 'send' | null>(null)
 
-  // Automation / Settings State
+  // Automation / Permanent Weekly Template State
   const [weeklyEnabled, setWeeklyEnabled] = useState(initialData.settings.weekly_deals_enabled)
   const [weeklyDay, setWeeklyDay] = useState(initialData.settings.weekly_deals_day)
   const [weeklyHourUtc, setWeeklyHourUtc] = useState(initialData.settings.weekly_deals_hour_utc)
   const [fromName, setFromName] = useState(initialData.settings.from_name)
   const [fromEmail, setFromEmail] = useState(initialData.settings.from_email)
   const [replyTo, setReplyTo] = useState(initialData.settings.reply_to)
+  const [weeklyTemplateMode, setWeeklyTemplateMode] = useState<WeeklyTemplateMode>(
+    initialData.settings.weekly_template_mode || 'default_builder'
+  )
+  const [weeklyLayoutStyle, setWeeklyLayoutStyle] = useState<WeeklyLayoutStyle>(
+    initialData.settings.weekly_layout_style || 'hero_grid'
+  )
+  const [weeklySubjectTemplate, setWeeklySubjectTemplate] = useState(
+    initialData.settings.weekly_subject_template || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_subject_template
+  )
+  const [weeklyPreviewText, setWeeklyPreviewText] = useState(
+    initialData.settings.weekly_preview_text || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_preview_text
+  )
+  const [weeklyBannerText, setWeeklyBannerText] = useState(
+    initialData.settings.weekly_banner_text || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_banner_text
+  )
+  const [weeklyHeadline, setWeeklyHeadline] = useState(
+    initialData.settings.weekly_headline || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_headline
+  )
+  const [weeklyIntroText, setWeeklyIntroText] = useState(
+    initialData.settings.weekly_intro_text || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_intro_text
+  )
+  const [weeklyCtaLabel, setWeeklyCtaLabel] = useState(
+    initialData.settings.weekly_cta_label || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_cta_label
+  )
+  const [weeklyMaxDeals, setWeeklyMaxDeals] = useState(
+    initialData.settings.weekly_max_deals || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_max_deals
+  )
+  const [weeklyFooterNote, setWeeklyFooterNote] = useState(
+    initialData.settings.weekly_footer_note || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_footer_note
+  )
+  const [weeklyCustomHtml, setWeeklyCustomHtml] = useState(initialData.settings.weekly_custom_html || '')
+  const [weeklyStarterHtml, setWeeklyStarterHtml] = useState('')
+  const [weeklyPreviewHtml, setWeeklyPreviewHtml] = useState('')
+  const [weeklyPreviewSubject, setWeeklyPreviewSubject] = useState('')
+  const [weeklyPreviewDealsCount, setWeeklyPreviewDealsCount] = useState(0)
+  const [weeklyPreviewDevice, setWeeklyPreviewDevice] = useState<'desktop' | 'mobile'>('desktop')
+  const [loadingWeeklyPreview, setLoadingWeeklyPreview] = useState(false)
+  const [testingWeeklyEmail, setTestingWeeklyEmail] = useState(false)
+  const [weeklyTestRecipient, setWeeklyTestRecipient] = useState(initialData.staffEmail || '')
+  const [confirmSendWeeklyAll, setConfirmSendWeeklyAll] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
   const [runningWeeklyNow, setRunningWeeklyNow] = useState(false)
 
@@ -106,22 +155,91 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
     }, 6000)
   }
 
+  const applySettingsState = (s: NewsletterDashboardPayload['settings']) => {
+    setWeeklyEnabled(s.weekly_deals_enabled)
+    setWeeklyDay(s.weekly_deals_day)
+    setWeeklyHourUtc(s.weekly_deals_hour_utc)
+    setFromName(s.from_name)
+    setFromEmail(s.from_email)
+    setReplyTo(s.reply_to)
+    setWeeklyTemplateMode(s.weekly_template_mode || 'default_builder')
+    setWeeklyLayoutStyle(s.weekly_layout_style || 'hero_grid')
+    setWeeklySubjectTemplate(s.weekly_subject_template || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_subject_template)
+    setWeeklyPreviewText(s.weekly_preview_text || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_preview_text)
+    setWeeklyBannerText(s.weekly_banner_text || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_banner_text)
+    setWeeklyHeadline(s.weekly_headline || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_headline)
+    setWeeklyIntroText(s.weekly_intro_text || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_intro_text)
+    setWeeklyCtaLabel(s.weekly_cta_label || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_cta_label)
+    setWeeklyMaxDeals(s.weekly_max_deals || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_max_deals)
+    setWeeklyFooterNote(s.weekly_footer_note || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_footer_note)
+    setWeeklyCustomHtml(s.weekly_custom_html || '')
+  }
+
   const refreshData = () => {
     startTransition(async () => {
       const res = await getNewsletterOverviewAction()
       if (res.success && res.data) {
         setData(res.data)
-        setWeeklyEnabled(res.data.settings.weekly_deals_enabled)
-        setWeeklyDay(res.data.settings.weekly_deals_day)
-        setWeeklyHourUtc(res.data.settings.weekly_deals_hour_utc)
-        setFromName(res.data.settings.from_name)
-        setFromEmail(res.data.settings.from_email)
-        setReplyTo(res.data.settings.reply_to)
+        applySettingsState(res.data.settings)
       } else if (res.error) {
         showToast(res.error, 'error')
       }
     })
   }
+
+  const getWeeklyTemplateDraftPayload = () => ({
+    weekly_deals_enabled: weeklyEnabled,
+    weekly_deals_day: weeklyDay,
+    weekly_deals_hour_utc: weeklyHourUtc,
+    from_name: fromName,
+    from_email: fromEmail,
+    reply_to: replyTo,
+    weekly_template_mode: weeklyTemplateMode,
+    weekly_layout_style: weeklyLayoutStyle,
+    weekly_subject_template: weeklySubjectTemplate,
+    weekly_preview_text: weeklyPreviewText,
+    weekly_banner_text: weeklyBannerText,
+    weekly_headline: weeklyHeadline,
+    weekly_intro_text: weeklyIntroText,
+    weekly_cta_label: weeklyCtaLabel,
+    weekly_max_deals: weeklyMaxDeals,
+    weekly_footer_note: weeklyFooterNote,
+    weekly_custom_html: weeklyCustomHtml,
+  })
+
+  const refreshWeeklyPreview = async () => {
+    setLoadingWeeklyPreview(true)
+    const res = await previewWeeklyNewsletterTemplateAction(getWeeklyTemplateDraftPayload())
+    setLoadingWeeklyPreview(false)
+    if (res.success && res.html) {
+      setWeeklyPreviewHtml(res.html)
+      setWeeklyPreviewSubject(res.subject || '')
+      setWeeklyPreviewDealsCount(res.dealsCount || 0)
+      if (res.starterHtml) setWeeklyStarterHtml(res.starterHtml)
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab !== 'automation') return
+    const timer = setTimeout(() => {
+      void refreshWeeklyPreview()
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [
+    activeTab,
+    weeklyTemplateMode,
+    weeklyLayoutStyle,
+    weeklySubjectTemplate,
+    weeklyPreviewText,
+    weeklyBannerText,
+    weeklyHeadline,
+    weeklyIntroText,
+    weeklyCtaLabel,
+    weeklyMaxDeals,
+    weeklyFooterNote,
+    weeklyCustomHtml,
+    replyTo,
+  ])
 
   const filteredSubscribers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -278,24 +396,72 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
   const handleSaveAutomationSettings = async (e: React.FormEvent) => {
     e.preventDefault()
     setSavingSettings(true)
-    const res = await saveNewsletterSettingsAction({
-      weekly_deals_enabled: weeklyEnabled,
-      weekly_deals_day: weeklyDay,
-      weekly_deals_hour_utc: weeklyHourUtc,
-      from_name: fromName,
-      from_email: fromEmail,
-      reply_to: replyTo,
-    })
+    const res = await saveNewsletterSettingsAction(getWeeklyTemplateDraftPayload())
     setSavingSettings(false)
     if (res.success) {
-      showToast('Automation & sender settings saved in Cloudflare D1.', 'success')
+      showToast('Weekly template & schedule saved permanently in Cloudflare D1.', 'success')
       refreshData()
+      void refreshWeeklyPreview()
     } else {
       showToast(res.error || 'Failed to save settings.', 'error')
     }
   }
 
+  const handleResetWeeklyTemplate = async () => {
+    setSavingSettings(true)
+    const res = await resetWeeklyNewsletterTemplateAction()
+    setSavingSettings(false)
+    if (res.success && res.settings) {
+      applySettingsState(res.settings)
+      showToast('Restored permanent Producer Toy Official Weekly Template.', 'success')
+      void refreshWeeklyPreview()
+    } else {
+      showToast(res.error || 'Could not reset template.', 'error')
+    }
+  }
+
+  const handleLoadStarterHtml = async () => {
+    if (weeklyStarterHtml) {
+      setWeeklyCustomHtml(weeklyStarterHtml)
+      setWeeklyTemplateMode('custom_html')
+      showToast('Loaded Producer Toy Official Weekly HTML into Custom Editor.', 'success')
+      return
+    }
+    setLoadingWeeklyPreview(true)
+    const res = await previewWeeklyNewsletterTemplateAction(getWeeklyTemplateDraftPayload())
+    setLoadingWeeklyPreview(false)
+    if (res.success && res.starterHtml) {
+      setWeeklyStarterHtml(res.starterHtml)
+      setWeeklyCustomHtml(res.starterHtml)
+      setWeeklyTemplateMode('custom_html')
+      showToast('Loaded Producer Toy Official Weekly HTML into Custom Editor.', 'success')
+    }
+  }
+
+  const handleSendWeeklyTestEmail = async () => {
+    if (!weeklyTestRecipient.trim()) {
+      showToast('Enter a valid email address for Weekly Test Preview.', 'error')
+      return
+    }
+    setTestingWeeklyEmail(true)
+    const res = await sendWeeklyTemplateTestAction({
+      testEmail: weeklyTestRecipient,
+      templateOverrides: getWeeklyTemplateDraftPayload(),
+    })
+    setTestingWeeklyEmail(false)
+    if (res.success) {
+      showToast(res.message || 'Weekly test email sent!', 'success')
+    } else {
+      showToast(res.error || 'Weekly test email failed.', 'error')
+    }
+  }
+
   const handleRunWeeklyNow = async () => {
+    if (!confirmSendWeeklyAll) {
+      setConfirmSendWeeklyAll(true)
+      return
+    }
+    setConfirmSendWeeklyAll(false)
     setRunningWeeklyNow(true)
     const res = await runWeeklyDealsNowAction(true)
     setRunningWeeklyNow(false)
@@ -971,15 +1137,16 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
 
       {/* ================= TAB 3: WEEKLY AUTOMATION ================= */}
       {activeTab === 'automation' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <form onSubmit={handleSaveAutomationSettings} className="epic-card p-6 space-y-5 lg:col-span-7">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Schedule, Sender & Permanent Weekly Template Designer */}
+          <form onSubmit={handleSaveAutomationSettings} className="epic-card p-6 space-y-5 lg:col-span-6">
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#2a2a2a]">
               <div>
                 <h2 className="text-sm font-bold text-white uppercase tracking-wider">
-                  Automated Weekly Deals Newsletter
+                  Weekly Automated Deals Template &amp; Schedule
                 </h2>
                 <p className="text-[11px] text-zinc-400 mt-0.5">
-                  Automatically sends a Weekly Deals &amp; Free VSTs digest via AWS SES when enabled. Turn OFF anytime to pause cron blasts.
+                  Permanently saved in Cloudflare D1. Pulls live Turso deal images &amp; Plugin Boutique links automatically for all subscribers.
                 </p>
               </div>
               <button
@@ -991,6 +1158,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                 }`}
                 role="switch"
                 aria-checked={weeklyEnabled}
+                title="Toggle Weekly Automated Dispatch"
               >
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 rounded-full transition ${
@@ -1000,10 +1168,11 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Schedule & Sender Row */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
-                  Preferred Day
+                  Weekly Day
                 </label>
                 <select
                   value={weeklyDay}
@@ -1034,6 +1203,23 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                   ))}
                 </select>
               </div>
+
+              <div className="col-span-2 sm:col-span-1">
+                <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
+                  Deals Included
+                </label>
+                <select
+                  value={weeklyMaxDeals}
+                  onChange={(e) => setWeeklyMaxDeals(Number(e.target.value))}
+                  className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
+                >
+                  {[3, 4, 5, 6, 7].map((n) => (
+                    <option key={n} value={n}>
+                      Top {n} Live Deals
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1050,7 +1236,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
               </div>
               <div>
                 <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
-                  AWS Verified From Email
+                  AWS Verified From
                 </label>
                 <input
                   type="email"
@@ -1061,7 +1247,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
               </div>
               <div>
                 <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
-                  Reply-To Email
+                  Reply-To Support
                 </label>
                 <input
                   type="email"
@@ -1072,48 +1258,309 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
               </div>
             </div>
 
-            <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+            {/* Template Mode Switcher */}
+            <div className="pt-3 border-t border-[#262626] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-mono uppercase text-zinc-400 font-semibold">
+                  Weekly Design Mode
+                </span>
+                <div className="inline-flex bg-[#141414] border border-[#2a2a2a] rounded-lg p-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setWeeklyTemplateMode('default_builder')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                      weeklyTemplateMode === 'default_builder'
+                        ? 'bg-white text-black'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Producer Toy Theme (Default)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWeeklyTemplateMode('custom_html')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                      weeklyTemplateMode === 'custom_html'
+                        ? 'bg-white text-black'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Custom HTML
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
+                    Weekly Email Subject ({'{{WEEK_DATE}}'})
+                  </label>
+                  <input
+                    type="text"
+                    value={weeklySubjectTemplate}
+                    onChange={(e) => setWeeklySubjectTemplate(e.target.value)}
+                    className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
+                    Inbox Preview Snippet
+                  </label>
+                  <input
+                    type="text"
+                    value={weeklyPreviewText}
+                    onChange={(e) => setWeeklyPreviewText(e.target.value)}
+                    className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              {weeklyTemplateMode === 'default_builder' ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
+                        Email Card Layout
+                      </label>
+                      <select
+                        value={weeklyLayoutStyle}
+                        onChange={(e) => setWeeklyLayoutStyle(e.target.value as WeeklyLayoutStyle)}
+                        className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
+                      >
+                        <option value="hero_grid">Hero + 2-Column Visual Grid</option>
+                        <option value="magazine_list">Full-Width Editorial Stack</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
+                        Deal CTA Button Text
+                      </label>
+                      <input
+                        type="text"
+                        value={weeklyCtaLabel}
+                        onChange={(e) => setWeeklyCtaLabel(e.target.value)}
+                        placeholder="Get the Plugin"
+                        className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
+                      Top Announcement Strip
+                    </label>
+                    <input
+                      type="text"
+                      value={weeklyBannerText}
+                      onChange={(e) => setWeeklyBannerText(e.target.value)}
+                      className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
+                      Hero Headline
+                    </label>
+                    <input
+                      type="text"
+                      value={weeklyHeadline}
+                      onChange={(e) => setWeeklyHeadline(e.target.value)}
+                      className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
+                      Intro Copy
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={weeklyIntroText}
+                      onChange={(e) => setWeeklyIntroText(e.target.value)}
+                      className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white leading-relaxed"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-mono uppercase text-zinc-400 mb-1">
+                      Footer Legal / Subscription Note
+                    </label>
+                    <input
+                      type="text"
+                      value={weeklyFooterNote}
+                      onChange={(e) => setWeeklyFooterNote(e.target.value)}
+                      className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] font-mono text-zinc-400">
+                      Tokens: <code className="text-white">{'{{DEALS_HTML}}'}</code>,{' '}
+                      <code className="text-white">{'{{HERO_DEAL_HTML}}'}</code>,{' '}
+                      <code className="text-white">{'{{UNSUBSCRIBE_URL}}'}</code>,{' '}
+                      <code className="text-white">{'{{WEEK_DATE}}'}</code>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleLoadStarterHtml}
+                      className="px-2.5 py-1 rounded-md bg-[#181818] hover:bg-[#262626] border border-[#323232] text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      Load Default Producer Toy HTML
+                    </button>
+                  </div>
+                  <textarea
+                    rows={12}
+                    value={weeklyCustomHtml}
+                    onChange={(e) => setWeeklyCustomHtml(e.target.value)}
+                    placeholder="Paste your custom HTML email template here, or click 'Load Default Producer Toy HTML' to customize our theme directly..."
+                    className="w-full bg-[#121212] border border-[#2a2a2a] rounded-lg px-3 py-2.5 text-[11px] font-mono text-zinc-200 leading-relaxed focus:outline-none focus:border-zinc-500"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Save & Reset Actions */}
+            <div className="pt-3 border-t border-[#262626] flex flex-wrap items-center justify-between gap-2">
               <button
                 type="submit"
                 disabled={savingSettings || !data.sesEnv.hasCloudflareD1}
                 className="epic-btn-primary cursor-pointer disabled:opacity-50"
               >
-                {savingSettings ? 'Saving...' : 'Save Automation Settings'}
+                {savingSettings ? 'Saving Permanently...' : 'Save Weekly Template & Schedule'}
               </button>
 
               <button
                 type="button"
-                onClick={handleRunWeeklyNow}
-                disabled={runningWeeklyNow || data.stats.active === 0}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#161616] hover:bg-[#242424] border border-[#323232] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                onClick={handleResetWeeklyTemplate}
+                disabled={savingSettings || !data.sesEnv.hasCloudflareD1}
+                className="px-3 py-2 rounded-lg bg-[#161616] hover:bg-[#222222] border border-[#2e2e2e] text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer disabled:opacity-50"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{runningWeeklyNow ? 'Dispatching...' : 'Send Weekly Deals Digest Now'}</span>
+                Reset Default Theme
               </button>
+            </div>
+
+            {/* Test Weekly Template + Manual Run All */}
+            <div className="pt-4 border-t border-[#262626] space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  value={weeklyTestRecipient}
+                  onChange={(e) => setWeeklyTestRecipient(e.target.value)}
+                  placeholder="test@producertoy.com"
+                  className="flex-1 min-w-[180px] bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleSendWeeklyTestEmail}
+                  disabled={testingWeeklyEmail}
+                  className="px-3.5 py-2 rounded-lg bg-[#222222] hover:bg-[#2d2d2d] border border-[#3a3a3a] text-xs font-semibold text-white cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {testingWeeklyEmail ? 'Sending Test...' : 'Send Weekly Test Email'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="text-[11px] font-mono text-zinc-400">
+                  Auto Cron: <span className="text-white font-semibold">/api/cron/weekly-newsletter</span> ({weeklyEnabled ? 'ACTIVE' : 'PAUSED'})
+                </div>
+                <div className="flex items-center gap-2">
+                  {confirmSendWeeklyAll && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSendWeeklyAll(false)}
+                      className="px-3 py-2 rounded-lg bg-[#161616] border border-[#2e2e2e] text-xs text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleRunWeeklyNow}
+                    disabled={runningWeeklyNow || data.stats.active === 0}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                      confirmSendWeeklyAll
+                        ? 'bg-white text-black font-bold'
+                        : 'bg-[#161616] hover:bg-[#242424] border border-[#323232] text-white'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>
+                      {runningWeeklyNow
+                        ? 'Dispatching...'
+                        : confirmSendWeeklyAll
+                          ? `Confirm Dispatch to ${data.stats.active} Subscribers`
+                          : `Send Weekly Digest Now (${data.stats.active})`}
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
           </form>
 
-          <div className="epic-card p-6 space-y-4 lg:col-span-5">
-            <div className="flex items-center gap-2 text-white font-bold text-xs uppercase tracking-wider pb-2 border-b border-[#2a2a2a]">
-              <Clock className="w-4 h-4" />
-              <span>Cron Endpoint Integration</span>
-            </div>
-            <p className="text-xs text-zinc-400 leading-relaxed">
-              Trigger this secured ToyApp endpoint every Friday using a Cloudflare Cron Worker or external scheduler. When{' '}
-              <span className="text-white font-semibold">AUTO</span> is OFF, the cron safely exits without sending any emails.
-            </p>
-            <div className="p-3 rounded-lg bg-[#121212] border border-[#2a2a2a] font-mono text-[11px] text-zinc-200 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate">POST /api/cron/weekly-newsletter</span>
+          {/* Right Column: Live Turso Deals Email Preview */}
+          <div className="epic-card p-5 space-y-3 lg:col-span-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#2a2a2a]">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-white">
+                  Live Weekly Email Preview
+                </div>
+                <div className="text-[10px] font-mono text-zinc-400 mt-0.5 truncate max-w-[340px]">
+                  {weeklyPreviewSubject || 'Rendering live Turso deals & Plugin Boutique links...'} ({weeklyPreviewDealsCount} deals)
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <div className="inline-flex bg-[#141414] border border-[#2a2a2a] rounded-md p-0.5 text-[10px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setWeeklyPreviewDevice('desktop')}
+                    className={`px-2 py-1 rounded cursor-pointer ${
+                      weeklyPreviewDevice === 'desktop' ? 'bg-white text-black font-bold' : 'text-zinc-400'
+                    }`}
+                  >
+                    Desktop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWeeklyPreviewDevice('mobile')}
+                    className={`px-2 py-1 rounded cursor-pointer ${
+                      weeklyPreviewDevice === 'mobile' ? 'bg-white text-black font-bold' : 'text-zinc-400'
+                    }`}
+                  >
+                    Mobile
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => copyText('cron', '/api/cron/weekly-newsletter')}
-                  className="text-zinc-400 hover:text-white cursor-pointer shrink-0"
+                  onClick={() => void refreshWeeklyPreview()}
+                  disabled={loadingWeeklyPreview}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#161616] hover:bg-[#242424] border border-[#2e2e2e] text-[11px] font-semibold text-zinc-200 cursor-pointer"
+                  title="Reload live Turso deals preview"
                 >
-                  {copiedKey === 'cron' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <RefreshCw className={`w-3 h-3 ${loadingWeeklyPreview ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
                 </button>
               </div>
-              <div className="text-zinc-500">Header: Authorization: Bearer &lt;CRON_SECRET&gt;</div>
+            </div>
+
+            <div className="rounded-xl bg-[#050505] border border-[#242424] p-3 flex justify-center overflow-x-auto">
+              {weeklyPreviewHtml ? (
+                <iframe
+                  title="Weekly Newsletter Email Preview"
+                  srcDoc={weeklyPreviewHtml}
+                  className="bg-[#050505] rounded-lg border-0 transition-all"
+                  style={{
+                    width: weeklyPreviewDevice === 'mobile' ? '375px' : '100%',
+                    height: '760px',
+                  }}
+                />
+              ) : (
+                <div className="h-[420px] flex items-center justify-center text-xs font-mono text-zinc-500">
+                  Loading Producer Toy Weekly Template preview with live Turso deals...
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -3,14 +3,16 @@
 import { revalidatePath } from 'next/cache'
 import { requireAuthenticatedStaff } from '@/lib/auth'
 import { logAdminActivity } from '@/lib/audit'
-import { getTursoClient } from '@/lib/turso/client'
+import { selectWeeklyNewsletterDeals } from '@/lib/turso/weeklyDealsSource'
 import {
+  DEFAULT_WEEKLY_TEMPLATE_FIELDS,
   computeSubscriberStats,
   deleteSubscriberD1,
   getAllSubscribersDedupedD1,
   getD1NewsletterConfig,
   getNewsletterSettingsD1,
   normalizeEmail,
+  resetWeeklyTemplateSettingsD1,
   saveNewsletterSettingsD1,
   updateSubscriberStatusD1,
   upsertSubscriberD1,
@@ -23,7 +25,9 @@ import {
 import {
   buildNewsletterEmailContent,
   buildUnsubscribeUrl,
+  buildWeeklyNewsletterContent,
   getAwsSesEnvStatus,
+  getStarterCustomWeeklyHtml,
   inspectAwsSesAccount,
   sendNewsletterBatchViaSes,
   sendSingleEmailViaSes,
@@ -43,33 +47,6 @@ export interface NewsletterDashboardPayload {
   staffEmail: string
 }
 
-async function fetchLatestWeeklyDeals(limit = 5): Promise<NewsletterDealItem[]> {
-  if (!process.env.TURSO_DATABASE_URL?.trim()) return []
-  try {
-    const client = getTursoClient()
-    const res = await client.execute({
-      sql: `
-        SELECT title, slug, badge, deal_price, deal_regular_price, excerpt
-        FROM news_articles
-        ORDER BY is_featured DESC, published_at DESC, created_at DESC
-        LIMIT ?
-      `,
-      args: [limit],
-    })
-    return (res.rows || []).map((row: any) => ({
-      title: String(row.title || 'Studio Deal'),
-      slug: String(row.slug || ''),
-      badge: String(row.badge || 'HOT DEAL'),
-      dealPrice: row.deal_price ? String(row.deal_price) : null,
-      regularPrice: row.deal_regular_price ? String(row.deal_regular_price) : null,
-      excerpt: row.excerpt ? String(row.excerpt) : null,
-    }))
-  } catch (err) {
-    console.warn('[Weekly Deals Turso Fetch Note]:', err)
-    return []
-  }
-}
-
 export async function getNewsletterOverviewAction(): Promise<{
   success: boolean
   data?: NewsletterDashboardPayload
@@ -80,13 +57,14 @@ export async function getNewsletterOverviewAction(): Promise<{
     const cfg = getD1NewsletterConfig()
 
     const defaultSettings: NewsletterSettings = {
-      weekly_deals_enabled: false,
+      weekly_deals_enabled: true,
       weekly_deals_day: 'friday',
       weekly_deals_hour_utc: 14,
       weekly_deals_last_sent_at: null,
       from_name: 'Producer Toy',
-      from_email: process.env.AWS_SES_FROM_EMAIL?.trim() || 'newsletter@producertoy.com',
+      from_email: process.env.AWS_SES_FROM_EMAIL?.trim() || 'newsletter@mail.producertoy.com',
       reply_to: process.env.AWS_SES_REPLY_TO?.trim() || 'support@producertoy.com',
+      ...DEFAULT_WEEKLY_TEMPLATE_FIELDS,
     }
 
     if (!cfg) {
@@ -289,7 +267,7 @@ export async function generateWeeklyDealsDraftAction(): Promise<{
 }> {
   try {
     await requireAuthenticatedStaff('newsletter')
-    const deals = await fetchLatestWeeklyDeals(5)
+    const deals = await selectWeeklyNewsletterDeals(5)
     const todayLabel = new Date().toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
@@ -349,7 +327,7 @@ export async function sendTestNewsletterAction(params: {
       }
     }
 
-    const deals = params.includeDeals ? await fetchLatestWeeklyDeals(5) : []
+    const deals = params.includeDeals ? await selectWeeklyNewsletterDeals(settings?.weekly_max_deals || 5) : []
     const unsubUrl = buildUnsubscribeUrl(testEmail)
     const { html, text } = buildNewsletterEmailContent({
       subject: `[TEST] ${params.subject}`,
@@ -359,6 +337,7 @@ export async function sendTestNewsletterAction(params: {
       deals,
       unsubscribeUrl: unsubUrl,
       senderName: fromName,
+      replyTo,
     })
 
     const fromAddress = fromEmail.includes('<') ? fromEmail : `${fromName} <${fromEmail}>`
@@ -438,7 +417,7 @@ export async function sendNewsletterCampaignAction(params: {
       }
     }
 
-    const deals = params.includeDeals ? await fetchLatestWeeklyDeals(5) : []
+    const deals = params.includeDeals ? await selectWeeklyNewsletterDeals(settings.weekly_max_deals || 5) : []
     const batchRes = await sendNewsletterBatchViaSes({
       recipients,
       subject,
@@ -489,14 +468,155 @@ export async function sendNewsletterCampaignAction(params: {
   }
 }
 
+export async function previewWeeklyNewsletterTemplateAction(
+  draftOverrides?: Partial<NewsletterSettings>
+): Promise<{
+  success: boolean
+  subject?: string
+  html?: string
+  starterHtml?: string
+  dealsCount?: number
+  error?: string
+}> {
+  try {
+    await requireAuthenticatedStaff('newsletter')
+    const cfg = getD1NewsletterConfig()
+    const baseSettings: NewsletterSettings = cfg
+      ? await getNewsletterSettingsD1(cfg)
+      : {
+          weekly_deals_enabled: true,
+          weekly_deals_day: 'friday',
+          weekly_deals_hour_utc: 14,
+          weekly_deals_last_sent_at: null,
+          from_name: 'Producer Toy',
+          from_email: process.env.AWS_SES_FROM_EMAIL?.trim() || 'newsletter@mail.producertoy.com',
+          reply_to: process.env.AWS_SES_REPLY_TO?.trim() || 'support@producertoy.com',
+          ...DEFAULT_WEEKLY_TEMPLATE_FIELDS,
+        }
+
+    const effective: NewsletterSettings = {
+      ...baseSettings,
+      ...(draftOverrides || {}),
+    }
+
+    const deals = await selectWeeklyNewsletterDeals(effective.weekly_max_deals || 5)
+    const preview = buildWeeklyNewsletterContent({
+      settings: effective,
+      deals,
+      unsubscribeUrl: buildUnsubscribeUrl('preview@producertoy.com'),
+    })
+
+    return {
+      success: true,
+      subject: preview.subject,
+      html: preview.html,
+      starterHtml: getStarterCustomWeeklyHtml(),
+      dealsCount: deals.length,
+    }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Unable to render weekly template preview.' }
+  }
+}
+
+export async function resetWeeklyNewsletterTemplateAction(): Promise<{
+  success: boolean
+  settings?: NewsletterSettings
+  error?: string
+}> {
+  try {
+    const staff = await requireAuthenticatedStaff('newsletter')
+    const cfg = getD1NewsletterConfig()
+    if (!cfg) {
+      return { success: false, error: 'Cloudflare D1 credentials are not configured.' }
+    }
+    const settings = await resetWeeklyTemplateSettingsD1(cfg)
+    await logAdminActivity({
+      staff_email: staff.email,
+      action: 'NEWSLETTER_WEEKLY_TEMPLATE_RESET',
+      target_type: 'system',
+    })
+    revalidatePath('/newsletter')
+    return { success: true, settings }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to reset weekly template.' }
+  }
+}
+
+export async function sendWeeklyTemplateTestAction(params: {
+  testEmail: string
+  templateOverrides?: Partial<NewsletterSettings>
+}): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const staff = await requireAuthenticatedStaff('newsletter')
+    const testEmail = normalizeEmail(params.testEmail)
+    if (!testEmail || !EMAIL_RE.test(testEmail)) {
+      return { success: false, error: 'Enter a valid test recipient email.' }
+    }
+
+    const cfg = getD1NewsletterConfig()
+    if (!cfg) {
+      return { success: false, error: 'Cloudflare D1 credentials are not configured.' }
+    }
+    const baseSettings = await getNewsletterSettingsD1(cfg)
+    const effective: NewsletterSettings = {
+      ...baseSettings,
+      ...(params.templateOverrides || {}),
+    }
+
+    const sesStatus = getAwsSesEnvStatus(effective.from_email, effective.reply_to)
+    if (!sesStatus.configured) {
+      return {
+        success: false,
+        error: `AWS SES is not ready yet. Missing: ${sesStatus.missingVars.join(', ')}`,
+      }
+    }
+
+    const deals = await selectWeeklyNewsletterDeals(effective.weekly_max_deals || 5)
+    const unsubUrl = buildUnsubscribeUrl(testEmail)
+    const rendered = buildWeeklyNewsletterContent({
+      settings: effective,
+      deals,
+      unsubscribeUrl: unsubUrl,
+    })
+
+    const fromAddress = sesStatus.fromEmail.includes('<')
+      ? sesStatus.fromEmail
+      : `${effective.from_name || 'Producer Toy'} <${sesStatus.fromEmail}>`
+
+    const sendRes = await sendSingleEmailViaSes({
+      to: testEmail,
+      subject: `[WEEKLY TEST] ${rendered.subject}`,
+      html: rendered.html,
+      text: rendered.text,
+      fromAddress,
+      replyTo: sesStatus.replyTo,
+      unsubscribeUrl: unsubUrl,
+    })
+
+    if (!sendRes.success) {
+      return { success: false, error: sendRes.error || 'AWS SES test send failed.' }
+    }
+
+    await logAdminActivity({
+      staff_email: staff.email,
+      action: 'NEWSLETTER_WEEKLY_TEST_SENT',
+      target_type: 'system',
+      target_id: testEmail,
+      details: { subject: rendered.subject, dealsCount: deals.length, messageId: sendRes.messageId },
+    })
+
+    return {
+      success: true,
+      message: `Weekly template test sent cleanly to ${testEmail} (${deals.length} Turso deals, MessageId: ${sendRes.messageId || 'ok'}).`,
+    }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Weekly test send failed.' }
+  }
+}
+
 export async function runWeeklyDealsNowAction(forceOverride = true) {
   try {
     const staff = await requireAuthenticatedStaff('newsletter')
-    const draftRes = await generateWeeklyDealsDraftAction()
-    if (!draftRes.success || !draftRes.draft) {
-      return { success: false, error: draftRes.error || 'Could not assemble weekly deals.' }
-    }
-
     const cfg = getD1NewsletterConfig()
     if (!cfg) {
       return { success: false, error: 'Cloudflare D1 credentials missing.' }
@@ -506,24 +626,76 @@ export async function runWeeklyDealsNowAction(forceOverride = true) {
       return { success: false, error: 'Weekly Deals automation is toggled OFF.' }
     }
 
-    const sendRes = await sendNewsletterCampaignAction({
-      subject: draftRes.draft.subject,
-      previewText: draftRes.draft.previewText,
-      headline: draftRes.draft.headline,
-      bodyText: draftRes.draft.bodyText,
-      targetSite: 'all',
-      includeDeals: true,
-      campaignType: 'weekly_deals',
+    const sesStatus = getAwsSesEnvStatus(settings.from_email, settings.reply_to)
+    if (!sesStatus.configured) {
+      return {
+        success: false,
+        error: `AWS SES is not ready yet. Missing: ${sesStatus.missingVars.join(', ')}`,
+      }
+    }
+
+    const allSubs = await getAllSubscribersDedupedD1(cfg)
+    const recipients = allSubs.filter((s) => s.status === 'subscribed').map((s) => s.email)
+    if (recipients.length === 0) {
+      return { success: false, error: 'No active subscribed emails found in Cloudflare D1.' }
+    }
+
+    const deals = await selectWeeklyNewsletterDeals(settings.weekly_max_deals || 5)
+    const samplePreview = buildWeeklyNewsletterContent({
+      settings,
+      deals,
+      unsubscribeUrl: buildUnsubscribeUrl('subscriber@producertoy.com'),
     })
+
+    const batchRes = await sendNewsletterBatchViaSes({
+      recipients,
+      subject: samplePreview.subject,
+      headline: settings.weekly_headline,
+      bodyText: settings.weekly_intro_text,
+      deals,
+      fromName: settings.from_name,
+      fromEmail: sesStatus.fromEmail,
+      replyTo: sesStatus.replyTo,
+      renderEmail: (unsubUrl) =>
+        buildWeeklyNewsletterContent({
+          settings,
+          deals,
+          unsubscribeUrl: unsubUrl,
+        }),
+    })
+
+    if (batchRes.sentCount > 0) {
+      await saveNewsletterSettingsD1(cfg, { weekly_deals_last_sent_at: new Date().toISOString() })
+    }
 
     await logAdminActivity({
       staff_email: staff.email,
       action: 'NEWSLETTER_WEEKLY_DEALS_TRIGGERED',
       target_type: 'system',
-      details: { forceOverride, success: sendRes.success },
+      details: {
+        forceOverride,
+        total: recipients.length,
+        sent: batchRes.sentCount,
+        failed: batchRes.failedCount,
+        dealsCount: deals.length,
+      },
     })
 
-    return sendRes
+    revalidatePath('/newsletter')
+
+    if (batchRes.sentCount === 0 && batchRes.failedCount > 0) {
+      return {
+        success: false,
+        error: `AWS SES failed for all ${batchRes.failedCount} recipient(s): ${batchRes.errors[0] || 'Check SES Sandbox / verified domain.'}`,
+      }
+    }
+
+    return {
+      success: true,
+      sentCount: batchRes.sentCount,
+      failedCount: batchRes.failedCount,
+      message: `Weekly digest delivered to ${batchRes.sentCount}/${recipients.length} subscriber(s) with ${deals.length} live deals via AWS SES.${batchRes.failedCount > 0 ? ` (${batchRes.failedCount} failed)` : ''}`,
+    }
   } catch (err: any) {
     return { success: false, error: err?.message || 'Weekly deals send failed.' }
   }

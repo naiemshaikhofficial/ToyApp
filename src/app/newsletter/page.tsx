@@ -1,5 +1,6 @@
 import { AdminHeader } from '@/components/layout/AdminHeader'
 import { getNewsletterOverviewAction } from '@/actions/newsletterActions'
+import { DEFAULT_WEEKLY_TEMPLATE_FIELDS } from '@/lib/cloudflare/newsletterD1'
 import { NewsletterClient, type NewsletterTab } from './NewsletterClient'
 
 export const revalidate = 0
@@ -48,13 +49,14 @@ export default async function NewsletterPage({
                 bySite: { store: 0, blogs: 0, news: 0, admin: 0 },
               },
               settings: {
-                weekly_deals_enabled: false,
+                weekly_deals_enabled: true,
                 weekly_deals_day: 'friday',
                 weekly_deals_hour_utc: 14,
                 weekly_deals_last_sent_at: null,
                 from_name: 'Producer Toy',
-                from_email: 'newsletter@producertoy.com',
+                from_email: 'newsletter@mail.producertoy.com',
                 reply_to: 'support@producertoy.com',
+                ...DEFAULT_WEEKLY_TEMPLATE_FIELDS,
               },
               sesEnv: {
                 configured: false,

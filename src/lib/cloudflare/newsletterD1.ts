@@ -29,6 +29,9 @@ export interface NewsletterStats {
   }
 }
 
+export type WeeklyTemplateMode = 'default_builder' | 'custom_html'
+export type WeeklyLayoutStyle = 'hero_grid' | 'magazine_list'
+
 export interface NewsletterSettings {
   weekly_deals_enabled: boolean
   weekly_deals_day: string
@@ -37,6 +40,34 @@ export interface NewsletterSettings {
   from_name: string
   from_email: string
   reply_to: string
+  weekly_template_mode: WeeklyTemplateMode
+  weekly_layout_style: WeeklyLayoutStyle
+  weekly_subject_template: string
+  weekly_preview_text: string
+  weekly_banner_text: string
+  weekly_headline: string
+  weekly_intro_text: string
+  weekly_cta_label: string
+  weekly_max_deals: number
+  weekly_footer_note: string
+  weekly_custom_html: string
+}
+
+export const DEFAULT_WEEKLY_TEMPLATE_FIELDS = {
+  weekly_template_mode: 'default_builder' as WeeklyTemplateMode,
+  weekly_layout_style: 'hero_grid' as WeeklyLayoutStyle,
+  weekly_subject_template: "This Week's Top VST Deals & Freebies ({{WEEK_DATE}})",
+  weekly_preview_text:
+    'Hand-picked Plugin Boutique deals, verified VST discounts & studio offers curated by Producer Toy News.',
+  weekly_banner_text: 'Weekly VST Deals — Save Up to 80% OFF on Top Studio Plugins →',
+  weekly_headline: "This Week's Best VST & Plugin Deals",
+  weekly_intro_text:
+    "Hey Producer — here are this week's verified plugin price drops from Producer Toy News, complete with direct Plugin Boutique links and deal highlights before timers expire.",
+  weekly_cta_label: 'Get the Plugin',
+  weekly_max_deals: 5,
+  weekly_footer_note:
+    'You are receiving this weekly deals digest because you subscribed on Producer Toy (Store, Blogs, or News).',
+  weekly_custom_html: '',
 }
 
 const VALID_SITES = new Set<NewsletterSite>(['store', 'blogs', 'news', 'admin'])
@@ -268,14 +299,34 @@ export async function getNewsletterSettingsD1(cfg: D1Config): Promise<Newsletter
     map.set(String(r.key), String(r.value))
   }
 
+  const hasEnabledKey = map.has('weekly_deals_enabled')
+  const modeRaw = map.get('weekly_template_mode')
+  const layoutRaw = map.get('weekly_layout_style')
+  const parsedMaxDeals = Number(map.get('weekly_max_deals'))
+
   return {
-    weekly_deals_enabled: map.get('weekly_deals_enabled') === 'true',
+    weekly_deals_enabled: hasEnabledKey ? map.get('weekly_deals_enabled') === 'true' : true,
     weekly_deals_day: map.get('weekly_deals_day') || 'friday',
     weekly_deals_hour_utc: Number(map.get('weekly_deals_hour_utc') || 14),
     weekly_deals_last_sent_at: map.get('weekly_deals_last_sent_at') || null,
     from_name: map.get('from_name') || 'Producer Toy',
-    from_email: map.get('from_email') || process.env.AWS_SES_FROM_EMAIL?.trim() || 'newsletter@producertoy.com',
+    from_email: map.get('from_email') || process.env.AWS_SES_FROM_EMAIL?.trim() || 'newsletter@mail.producertoy.com',
     reply_to: map.get('reply_to') || process.env.AWS_SES_REPLY_TO?.trim() || 'support@producertoy.com',
+    weekly_template_mode: modeRaw === 'custom_html' ? 'custom_html' : 'default_builder',
+    weekly_layout_style: layoutRaw === 'magazine_list' ? 'magazine_list' : 'hero_grid',
+    weekly_subject_template:
+      map.get('weekly_subject_template') || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_subject_template,
+    weekly_preview_text: map.get('weekly_preview_text') || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_preview_text,
+    weekly_banner_text: map.get('weekly_banner_text') || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_banner_text,
+    weekly_headline: map.get('weekly_headline') || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_headline,
+    weekly_intro_text: map.get('weekly_intro_text') || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_intro_text,
+    weekly_cta_label: map.get('weekly_cta_label') || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_cta_label,
+    weekly_max_deals:
+      !Number.isNaN(parsedMaxDeals) && parsedMaxDeals >= 1 && parsedMaxDeals <= 9
+        ? parsedMaxDeals
+        : DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_max_deals,
+    weekly_footer_note: map.get('weekly_footer_note') || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_footer_note,
+    weekly_custom_html: map.get('weekly_custom_html') ?? DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_custom_html,
   }
 }
 
@@ -308,6 +359,39 @@ export async function saveNewsletterSettingsD1(
   if (typeof updates.reply_to === 'string') {
     pairs.push(['reply_to', updates.reply_to.trim()])
   }
+  if (updates.weekly_template_mode === 'default_builder' || updates.weekly_template_mode === 'custom_html') {
+    pairs.push(['weekly_template_mode', updates.weekly_template_mode])
+  }
+  if (updates.weekly_layout_style === 'hero_grid' || updates.weekly_layout_style === 'magazine_list') {
+    pairs.push(['weekly_layout_style', updates.weekly_layout_style])
+  }
+  if (typeof updates.weekly_subject_template === 'string') {
+    pairs.push(['weekly_subject_template', updates.weekly_subject_template.trim()])
+  }
+  if (typeof updates.weekly_preview_text === 'string') {
+    pairs.push(['weekly_preview_text', updates.weekly_preview_text.trim()])
+  }
+  if (typeof updates.weekly_banner_text === 'string') {
+    pairs.push(['weekly_banner_text', updates.weekly_banner_text.trim()])
+  }
+  if (typeof updates.weekly_headline === 'string') {
+    pairs.push(['weekly_headline', updates.weekly_headline.trim()])
+  }
+  if (typeof updates.weekly_intro_text === 'string') {
+    pairs.push(['weekly_intro_text', updates.weekly_intro_text.trim()])
+  }
+  if (typeof updates.weekly_cta_label === 'string') {
+    pairs.push(['weekly_cta_label', updates.weekly_cta_label.trim() || 'Get the Plugin'])
+  }
+  if (typeof updates.weekly_max_deals === 'number' && !Number.isNaN(updates.weekly_max_deals)) {
+    pairs.push(['weekly_max_deals', String(Math.max(1, Math.min(9, Math.round(updates.weekly_max_deals))))])
+  }
+  if (typeof updates.weekly_footer_note === 'string') {
+    pairs.push(['weekly_footer_note', updates.weekly_footer_note.trim()])
+  }
+  if (typeof updates.weekly_custom_html === 'string') {
+    pairs.push(['weekly_custom_html', updates.weekly_custom_html])
+  }
 
   for (const [k, v] of pairs) {
     await runD1(
@@ -318,4 +402,10 @@ export async function saveNewsletterSettingsD1(
   }
 
   return getNewsletterSettingsD1(cfg)
+}
+
+export async function resetWeeklyTemplateSettingsD1(cfg: D1Config): Promise<NewsletterSettings> {
+  return saveNewsletterSettingsD1(cfg, {
+    ...DEFAULT_WEEKLY_TEMPLATE_FIELDS,
+  })
 }
