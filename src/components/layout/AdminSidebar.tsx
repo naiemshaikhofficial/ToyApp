@@ -41,6 +41,9 @@ import {
   MessageSquare,
   Pin,
   PinOff,
+  Mail,
+  Send,
+  Sparkles,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { motion, AnimatePresence } from 'motion/react'
@@ -161,6 +164,18 @@ export const ADMIN_SECTIONS: AdminSectionConfig[] = [
       { label: 'Audio Deals & News', href: '/news', icon: Newspaper },
       { label: 'Articles & Guides', href: '/blogs', icon: BookOpen },
       { label: 'Draft Article', href: '/blogs?action=new', icon: PlusCircle },
+    ],
+  },
+  {
+    id: 'newsletter',
+    label: 'Newsletter',
+    defaultHref: '/newsletter',
+    icon: Mail,
+    subItems: [
+      { label: 'Subscribers', href: '/newsletter', icon: Users },
+      { label: 'Send Broadcast', href: '/newsletter?tab=compose', icon: Send },
+      { label: 'Weekly Automation', href: '/newsletter?tab=automation', icon: Sparkles },
+      { label: 'AWS SES Setup', href: '/newsletter?tab=setup', icon: ShieldCheck },
     ],
   },
   {

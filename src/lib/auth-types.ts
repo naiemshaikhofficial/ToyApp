@@ -57,6 +57,7 @@ export type AdminModule =
   | 'staff'
   | 'analytics'
   | 'news'
+  | 'newsletter'
   | 'support'
   | 'users'
 
@@ -79,6 +80,7 @@ export function hasPermission(
     case 'support':
       return staff.role === 'support_agent' || staff.role === 'catalog_manager'
     case 'news':
+    case 'newsletter':
       return staff.role === 'editorial_team'
     case 'users':
       return staff.role === 'support_agent' || staff.role === 'finance_manager'
