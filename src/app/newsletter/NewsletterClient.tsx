@@ -474,7 +474,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
             </div>
           </div>
           <div className="pt-2 border-t border-[#262626] flex items-center justify-between text-[10px] text-zinc-400 font-mono">
-            <span>{data.campaigns.length} campaigns logged</span>
+            <span className="truncate mr-2">Reply-To: {data.sesEnv.replyTo}</span>
             <button
               type="button"
               onClick={() => setActiveTab('setup')}
@@ -965,64 +965,6 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                 </div>
               </div>
             )}
-          </div>
-
-          {/* Campaign History */}
-          <div className="epic-card overflow-hidden">
-            <div className="p-4 border-b border-[#2a2a2a] flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-white">
-                Campaign Dispatch History
-              </span>
-              <span className="text-[11px] font-mono text-zinc-400">Stored in Cloudflare D1</span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#181818] border-b border-[#2a2a2a] text-[10px] font-mono uppercase text-zinc-400">
-                  <tr>
-                    <th className="py-2.5 px-4">Subject</th>
-                    <th className="py-2.5 px-4">Type</th>
-                    <th className="py-2.5 px-4">Target</th>
-                    <th className="py-2.5 px-4">Delivered</th>
-                    <th className="py-2.5 px-4">Sent Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#242424]">
-                  {data.campaigns.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-6 text-center text-zinc-500">
-                        No campaigns dispatched yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    data.campaigns.map((c) => (
-                      <tr key={c.id} className="hover:bg-[#1a1a1a]">
-                        <td className="py-2.5 px-4 text-white font-medium">
-                          {c.subject}
-                          {c.error_summary && (
-                            <div className="text-[10px] text-zinc-400 font-mono truncate max-w-md mt-0.5">
-                              {c.error_summary}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-4 font-mono text-[10px] uppercase text-zinc-300">
-                          {c.campaign_type === 'weekly_deals' ? 'Weekly Auto' : 'Manual'}
-                        </td>
-                        <td className="py-2.5 px-4 font-mono text-[11px] text-zinc-400">{c.target_site}</td>
-                        <td className="py-2.5 px-4 font-mono text-white">
-                          {c.sent_count}/{c.total_recipients}
-                          {c.failed_count > 0 && (
-                            <span className="text-zinc-400 ml-1">({c.failed_count} failed)</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-4 font-mono text-[11px] text-zinc-400">
-                          {c.created_at ? c.created_at.split('T')[0] : '—'}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
           </div>
         </div>
       )}

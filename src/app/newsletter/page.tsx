@@ -47,7 +47,6 @@ export default async function NewsletterPage({
                 unsubscribed: 0,
                 bySite: { store: 0, blogs: 0, news: 0, admin: 0 },
               },
-              campaigns: [],
               settings: {
                 weekly_deals_enabled: false,
                 weekly_deals_day: 'friday',

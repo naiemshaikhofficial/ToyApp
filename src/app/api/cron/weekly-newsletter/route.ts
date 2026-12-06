@@ -4,11 +4,9 @@ import {
   getAllSubscribersDedupedD1,
   getD1NewsletterConfig,
   getNewsletterSettingsD1,
-  recordCampaignD1,
   saveNewsletterSettingsD1,
 } from '@/lib/cloudflare/newsletterD1'
 import {
-  buildNewsletterEmailContent,
   getAwsSesEnvStatus,
   sendNewsletterBatchViaSes,
   type NewsletterDealItem,
@@ -130,31 +128,6 @@ async function handleWeeklyCron(req: NextRequest) {
   })
 
   const now = new Date().toISOString()
-  const previewHtml = buildNewsletterEmailContent({
-    subject,
-    previewText,
-    headline,
-    bodyText,
-    deals,
-    unsubscribeUrl: 'https://news.producertoy.com/api/newsletter/unsubscribe',
-    senderName: settings.from_name,
-  }).html
-
-  await recordCampaignD1(cfg, {
-    subject,
-    preview_text: previewText,
-    body_html: previewHtml,
-    campaign_type: 'weekly_deals',
-    target_site: 'all',
-    status: batchRes.sentCount > 0 ? 'sent' : 'failed',
-    total_recipients: recipients.length,
-    sent_count: batchRes.sentCount,
-    failed_count: batchRes.failedCount,
-    error_summary: batchRes.errors.length > 0 ? batchRes.errors.join(' | ') : null,
-    created_by: 'cron_weekly_deals',
-    created_at: now,
-    sent_at: now,
-  })
 
   if (batchRes.sentCount > 0) {
     await saveNewsletterSettingsD1(cfg, { weekly_deals_last_sent_at: now })

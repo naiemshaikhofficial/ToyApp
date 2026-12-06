@@ -29,22 +29,6 @@ export interface NewsletterStats {
   }
 }
 
-export interface NewsletterCampaign {
-  id: string
-  subject: string
-  preview_text: string | null
-  campaign_type: 'manual' | 'weekly_deals'
-  target_site: string
-  status: string
-  total_recipients: number
-  sent_count: number
-  failed_count: number
-  error_summary: string | null
-  created_by: string | null
-  created_at: string
-  sent_at: string | null
-}
-
 export interface NewsletterSettings {
   weekly_deals_enabled: boolean
   weekly_deals_day: string
@@ -151,26 +135,6 @@ export async function ensureAdminD1Schema(cfg: D1Config): Promise<void> {
   for (const ddl of alters) {
     await runD1(cfg, ddl).catch(() => {})
   }
-
-  await runD1(
-    cfg,
-    `CREATE TABLE IF NOT EXISTS newsletter_campaigns (
-      id TEXT PRIMARY KEY,
-      subject TEXT NOT NULL,
-      preview_text TEXT,
-      body_html TEXT,
-      campaign_type TEXT NOT NULL DEFAULT 'manual',
-      target_site TEXT NOT NULL DEFAULT 'all',
-      status TEXT NOT NULL DEFAULT 'sent',
-      total_recipients INTEGER NOT NULL DEFAULT 0,
-      sent_count INTEGER NOT NULL DEFAULT 0,
-      failed_count INTEGER NOT NULL DEFAULT 0,
-      error_summary TEXT,
-      created_by TEXT,
-      created_at TEXT NOT NULL,
-      sent_at TEXT
-    );`
-  )
 
   await runD1(
     cfg,
@@ -354,57 +318,4 @@ export async function saveNewsletterSettingsD1(
   }
 
   return getNewsletterSettingsD1(cfg)
-}
-
-export async function listCampaignsD1(cfg: D1Config, limit = 15): Promise<NewsletterCampaign[]> {
-  await ensureAdminD1Schema(cfg)
-  const rows = await runD1(
-    cfg,
-    `SELECT id, subject, preview_text, campaign_type, target_site, status, total_recipients, sent_count, failed_count, error_summary, created_by, created_at, sent_at FROM newsletter_campaigns ORDER BY created_at DESC LIMIT ?;`,
-    [limit]
-  )
-  return rows.map((r: any) => ({
-    id: String(r.id),
-    subject: String(r.subject || ''),
-    preview_text: r.preview_text ? String(r.preview_text) : null,
-    campaign_type: r.campaign_type === 'weekly_deals' ? 'weekly_deals' : 'manual',
-    target_site: String(r.target_site || 'all'),
-    status: String(r.status || 'sent'),
-    total_recipients: Number(r.total_recipients || 0),
-    sent_count: Number(r.sent_count || 0),
-    failed_count: Number(r.failed_count || 0),
-    error_summary: r.error_summary ? String(r.error_summary) : null,
-    created_by: r.created_by ? String(r.created_by) : null,
-    created_at: String(r.created_at || ''),
-    sent_at: r.sent_at ? String(r.sent_at) : null,
-  }))
-}
-
-export async function recordCampaignD1(
-  cfg: D1Config,
-  campaign: Omit<NewsletterCampaign, 'id'> & { body_html: string }
-): Promise<string> {
-  await ensureAdminD1Schema(cfg)
-  const id = `cmp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
-  await runD1(
-    cfg,
-    `INSERT INTO newsletter_campaigns (id, subject, preview_text, body_html, campaign_type, target_site, status, total_recipients, sent_count, failed_count, error_summary, created_by, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-    [
-      id,
-      campaign.subject,
-      campaign.preview_text || null,
-      campaign.body_html,
-      campaign.campaign_type,
-      campaign.target_site,
-      campaign.status,
-      campaign.total_recipients,
-      campaign.sent_count,
-      campaign.failed_count,
-      campaign.error_summary || null,
-      campaign.created_by || null,
-      campaign.created_at,
-      campaign.sent_at || null,
-    ]
-  )
-  return id
 }

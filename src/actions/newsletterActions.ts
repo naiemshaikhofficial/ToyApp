@@ -10,13 +10,10 @@ import {
   getAllSubscribersDedupedD1,
   getD1NewsletterConfig,
   getNewsletterSettingsD1,
-  listCampaignsD1,
   normalizeEmail,
-  recordCampaignD1,
   saveNewsletterSettingsD1,
   updateSubscriberStatusD1,
   upsertSubscriberD1,
-  type NewsletterCampaign,
   type NewsletterSettings,
   type NewsletterSite,
   type NewsletterStats,
@@ -40,7 +37,6 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 export interface NewsletterDashboardPayload {
   subscribers: NewsletterSubscriber[]
   stats: NewsletterStats
-  campaigns: NewsletterCampaign[]
   settings: NewsletterSettings
   sesEnv: AwsSesEnvStatus
   d1Error?: string | null
@@ -104,7 +100,6 @@ export async function getNewsletterOverviewAction(): Promise<{
             unsubscribed: 0,
             bySite: { store: 0, blogs: 0, news: 0, admin: 0 },
           },
-          campaigns: [],
           settings: defaultSettings,
           sesEnv: getAwsSesEnvStatus(),
           d1Error:
@@ -114,10 +109,9 @@ export async function getNewsletterOverviewAction(): Promise<{
       }
     }
 
-    const [subscribers, settings, campaigns] = await Promise.all([
+    const [subscribers, settings] = await Promise.all([
       getAllSubscribersDedupedD1(cfg),
       getNewsletterSettingsD1(cfg),
-      listCampaignsD1(cfg, 15),
     ])
 
     return {
@@ -125,7 +119,6 @@ export async function getNewsletterOverviewAction(): Promise<{
       data: {
         subscribers,
         stats: computeSubscriberStats(subscribers),
-        campaigns,
         settings,
         sesEnv: getAwsSesEnvStatus(settings.from_email, settings.reply_to),
         d1Error: null,
@@ -458,35 +451,8 @@ export async function sendNewsletterCampaignAction(params: {
       replyTo: sesStatus.replyTo,
     })
 
-    const previewHtml = buildNewsletterEmailContent({
-      subject,
-      previewText: params.previewText,
-      headline,
-      bodyText,
-      deals,
-      unsubscribeUrl: 'https://news.producertoy.com/api/newsletter/unsubscribe',
-      senderName: settings.from_name,
-    }).html
-
-    const now = new Date().toISOString()
-    await recordCampaignD1(cfg, {
-      subject,
-      preview_text: params.previewText || null,
-      body_html: previewHtml,
-      campaign_type: params.campaignType || 'manual',
-      target_site: params.targetSite,
-      status: batchRes.sentCount > 0 ? 'sent' : 'failed',
-      total_recipients: recipients.length,
-      sent_count: batchRes.sentCount,
-      failed_count: batchRes.failedCount,
-      error_summary: batchRes.errors.length > 0 ? batchRes.errors.join(' | ') : null,
-      created_by: staff.email,
-      created_at: now,
-      sent_at: now,
-    })
-
-    if (params.campaignType === 'weekly_deals') {
-      await saveNewsletterSettingsD1(cfg, { weekly_deals_last_sent_at: now })
+    if (params.campaignType === 'weekly_deals' && batchRes.sentCount > 0) {
+      await saveNewsletterSettingsD1(cfg, { weekly_deals_last_sent_at: new Date().toISOString() })
     }
 
     await logAdminActivity({
