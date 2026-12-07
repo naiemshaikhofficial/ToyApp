@@ -310,9 +310,9 @@ function computeDiscountLabel(
   return { label: null, percent: 0 }
 }
 
-export async function selectWeeklyNewsletterDeals(limit = 5): Promise<WeeklyNewsletterDealItem[]> {
+export async function selectWeeklyNewsletterDeals(limit = 15): Promise<WeeklyNewsletterDealItem[]> {
   if (!process.env.TURSO_DATABASE_URL?.trim()) return []
-  const targetCount = Math.max(1, Math.min(Number(limit) || 5, 10))
+  const targetCount = Math.max(1, Math.min(Number(limit) || 15, 20))
 
   try {
     const client = getTursoClient()
