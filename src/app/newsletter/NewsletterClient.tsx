@@ -1626,50 +1626,6 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
               </div>
             )}
           </div>
-
-          <div className="epic-card p-6 space-y-4 lg:col-span-7">
-            <h2 className="text-sm font-bold text-white uppercase tracking-wider border-b border-[#2a2a2a] pb-3">
-              Step-by-Step AWS SES Setup for ProducerToy
-            </h2>
-
-            <ol className="space-y-3 text-xs text-zinc-300 leading-relaxed list-decimal list-inside">
-              <li>
-                <strong className="text-white">Open Amazon SES Console &amp; Pick Region:</strong> Go to AWS Console →{' '}
-                <span className="font-mono text-white">Amazon Simple Email Service (SES)</span> and choose a region like{' '}
-                <span className="font-mono">ap-south-1</span> (Mumbai) or <span className="font-mono">us-east-1</span> (N. Virginia).
-              </li>
-              <li>
-                <strong className="text-white">Verify Your Domain (producertoy.com):</strong> Under{' '}
-                <em>Identities → Create identity → Domain</em>, enter <span className="font-mono text-white">producertoy.com</span>{' '}
-                with Easy DKIM enabled. Copy the 3 <span className="font-mono">CNAME</span> DKIM records from AWS and add them into your{' '}
-                <span className="font-mono text-white">Cloudflare DNS</span> (make sure Cloudflare Proxy toggle is{' '}
-                <strong className="text-white">DNS Only / Grey Cloud</strong>!).
-              </li>
-              <li>
-                <strong className="text-white">Create SMTP / IAM Programmatic Keys:</strong> Go to{' '}
-                <em>AWS IAM → Users → Create user</em> (e.g. <span className="font-mono">producertoy-ses-sender</span>), attach permission policy{' '}
-                <span className="font-mono text-white">AmazonSESFullAccess</span> (or scoped SES v2 SendEmail policy), then generate an{' '}
-                <span className="font-mono text-white">Access key ID</span> + <span className="font-mono text-white">Secret access key</span>.
-              </li>
-              <li>
-                <strong className="text-white">Request Production Access (Exit Sandbox):</strong> New AWS SES accounts start in Sandbox mode (max 200 emails/day to verified emails only). Inside SES{' '}
-                <em>Account dashboard → Request production access</em>, submit your use case:{' '}
-                <span className="italic text-zinc-400">
-                  &ldquo;Double/explicit opt-in weekly VST plugin deals and store release newsletter for music producers subscribing at producertoy.com, blog.producertoy.com, and news.producertoy.com, with RFC 8058 1-click unsubscribe.&rdquo;
-                </span>
-              </li>
-              <li>
-                <strong className="text-white">Add Environment Variables to ToyApp (Vercel + .env.local):</strong> Add{' '}
-                <span className="font-mono text-white">AWS_SES_REGION</span>,{' '}
-                <span className="font-mono text-white">AWS_ACCESS_KEY_ID</span>,{' '}
-                <span className="font-mono text-white">AWS_SECRET_ACCESS_KEY</span>,{' '}
-                <span className="font-mono text-white">AWS_SES_FROM_EMAIL=Producer Toy &lt;newsletter@producertoy.com&gt;</span>, and{' '}
-                the shared Cloudflare D1 keys (<span className="font-mono">CLOUDFLARE_ACCOUNT_ID</span>,{' '}
-                <span className="font-mono">CLOUDFLARE_D1_DATABASE_ID</span>,{' '}
-                <span className="font-mono">CLOUDFLARE_STORAGE_TOKEN</span>), then click <strong>Test AWS SES Live</strong>!
-              </li>
-            </ol>
-          </div>
         </div>
       )}
     </div>
