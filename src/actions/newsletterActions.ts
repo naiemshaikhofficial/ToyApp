@@ -59,7 +59,7 @@ export async function getNewsletterOverviewAction(): Promise<{
     const defaultSettings: NewsletterSettings = {
       weekly_deals_enabled: true,
       weekly_deals_day: 'friday',
-      weekly_deals_hour_utc: 14,
+      weekly_deals_hour_utc: 15,
       weekly_deals_last_sent_at: null,
       from_name: 'Producer Toy',
       from_email: process.env.AWS_SES_FROM_EMAIL?.trim() || 'newsletter@mail.producertoy.com',
