@@ -1209,7 +1209,7 @@ export function NewsletterClient({ initialData, initialTab = 'subscribers' }: Ne
                   onChange={(e) => setWeeklyMaxDeals(Number(e.target.value))}
                   className="w-full bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white"
                 >
-                  {[3, 4, 5, 6, 7].map((n) => (
+                  {[5, 7, 10, 12, 15, 20].map((n) => (
                     <option key={n} value={n}>
                       Top {n} Live Deals
                     </option>
