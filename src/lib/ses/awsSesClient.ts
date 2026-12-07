@@ -613,8 +613,8 @@ export function buildWeeklyNewsletterContent(params: {
   const footerNote = params.settings.weekly_footer_note || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_footer_note
 
   const sortedDeals = [...params.deals].sort((a, b) => {
-    const aFree = !a.deal_price || a.deal_price === '$0' || a.deal_price.toLowerCase() === 'free' || a.category === 'Free VSTs'
-    const bFree = !b.deal_price || b.deal_price === '$0' || b.deal_price.toLowerCase() === 'free' || b.category === 'Free VSTs'
+    const aFree = !a.dealPrice || a.dealPrice === '$0' || a.dealPrice.toLowerCase() === 'free'
+    const bFree = !b.dealPrice || b.dealPrice === '$0' || b.dealPrice.toLowerCase() === 'free'
     if (aFree === bFree) return 0
     return aFree ? 1 : -1
   })
