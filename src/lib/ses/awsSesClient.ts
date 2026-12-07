@@ -612,7 +612,14 @@ export function buildWeeklyNewsletterContent(params: {
   const ctaLabel = params.settings.weekly_cta_label || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_cta_label
   const footerNote = params.settings.weekly_footer_note || DEFAULT_WEEKLY_TEMPLATE_FIELDS.weekly_footer_note
 
-  const { heroHtml, gridHtml } = renderWeeklyDealsSectionHtml(params.deals, {
+  const sortedDeals = [...params.deals].sort((a, b) => {
+    const aFree = !a.deal_price || a.deal_price === '$0' || a.deal_price.toLowerCase() === 'free' || a.category === 'Free VSTs'
+    const bFree = !b.deal_price || b.deal_price === '$0' || b.deal_price.toLowerCase() === 'free' || b.category === 'Free VSTs'
+    if (aFree === bFree) return 0
+    return aFree ? 1 : -1
+  })
+
+  const { heroHtml, gridHtml } = renderWeeklyDealsSectionHtml(sortedDeals, {
     layoutStyle: params.settings.weekly_layout_style,
     ctaLabel,
   })
