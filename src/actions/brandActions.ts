@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { requireAuthenticatedStaff } from '@/lib/auth'
 import crypto from 'crypto'
 import { sendBrandOwnerInviteEmail } from '@/lib/brandInviteEmail'
+import { sendBrandVerificationEmail } from '@/lib/ses/creatorSettlementEmail'
 
 export async function getBrandsAction(params?: {
   search?: string
@@ -253,6 +254,13 @@ export async function toggleBrandVerificationAction(formData: {
       target_id: formData.brandId,
       details: { verified: formData.verify },
     })
+
+    if (formData.verify && data?.support_email) {
+      await sendBrandVerificationEmail({
+        to: data.support_email,
+        brandName: data.name || 'Creator Partner',
+      })
+    }
 
     revalidatePath('/brands')
     return { success: true, brand: data }

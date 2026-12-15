@@ -4,6 +4,7 @@ import { getAdminClient } from '@/lib/supabase/admin'
 import { logAdminActivity } from '@/lib/audit'
 import { revalidatePath } from 'next/cache'
 import { requireAuthenticatedStaff } from '@/lib/auth'
+import { sendProductPublishedEmail } from '@/lib/ses/creatorSettlementEmail'
 
 export async function getAdminProductsAction(params?: {
   search?: string
@@ -111,6 +112,23 @@ export async function toggleProductActiveAction(productId: string, currentStatus
       target_id: productId,
       details: { new_status: newStatus },
     })
+
+    if (newStatus) {
+      const { data: prod } = await supabase
+        .from('products')
+        .select('name, slug, brands(name, support_email)')
+        .eq('id', productId)
+        .maybeSingle()
+      const brandObj: any = prod?.brands
+      if (brandObj?.support_email) {
+        await sendProductPublishedEmail({
+          to: brandObj.support_email,
+          brandName: brandObj.name || 'Creator Partner',
+          productName: prod?.name || 'Product',
+          productSlug: prod?.slug || '',
+        })
+      }
+    }
 
     revalidatePath('/products')
     return { success: true, is_active: newStatus }

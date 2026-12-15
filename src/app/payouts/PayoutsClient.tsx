@@ -13,16 +13,30 @@ import {
   CreditCard,
   FileCheck,
 } from 'lucide-react'
-import { updatePayoutStatusAction, getAdminPayoutsAction, getSettlementOverviewAction } from '@/actions/payoutActions'
+import {
+  updatePayoutStatusAction,
+  getAdminPayoutsAction,
+  getSettlementOverviewAction,
+  getCycleBrandBreakdownAction,
+  settleBrandCyclePayoutAction,
+} from '@/actions/payoutActions'
 
 interface PayoutsClientProps {
   initialPayouts: any[]
   settlementData: any
+  initialCycleData?: {
+    cycle?: { cycleLabel: string }
+    rows?: any[]
+  }
 }
 
-export function PayoutsClient({ initialPayouts, settlementData }: PayoutsClientProps) {
+export function PayoutsClient({ initialPayouts, settlementData, initialCycleData }: PayoutsClientProps) {
   const [payouts, setPayouts] = useState<any[]>(initialPayouts)
   const [settlement, setSettlement] = useState<any>(settlementData)
+  const [cycleData, setCycleData] = useState<any>(initialCycleData || { cycle: { cycleLabel: '15th – 15th' }, rows: [] })
+  const [settlingBrand, setSettlingBrand] = useState<any | null>(null)
+  const [utrInput, setUtrInput] = useState('')
+  const [methodInput, setMethodInput] = useState('UPI / Bank Transfer')
   const [selectedPayout, setSelectedPayout] = useState<any | null>(null)
   const [newStatus, setNewStatus] = useState<'processing' | 'completed' | 'on_hold' | 'failed'>('completed')
   const [transactionRef, setTransactionRef] = useState('')
@@ -137,6 +151,157 @@ export function PayoutsClient({ initialPayouts, settlementData }: PayoutsClientP
             <p className="text-[11px] text-zinc-400 mt-1 font-mono">Pending Platform Liabilities</p>
           </div>
         </div>
+      </div>
+
+      {/* 15th-to-15th Monthly Cycle Breakdown */}
+      <div className="epic-card p-6">
+        <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#2a2a2a]">
+          <div>
+            <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+              15th-to-15th Monthly Cycle Breakdown ({cycleData?.cycle?.cycleLabel || 'Active Cycle'})
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Per-brand earnings after 30% Producer Toy fee &bull; Settle &amp; dispatch Razorpay-style Settlement Report
+            </p>
+          </div>
+          <span className="text-xs font-mono text-zinc-400">{cycleData?.rows?.length || 0} active brands</span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#181818] text-zinc-400 font-mono uppercase text-[10px] border-b border-[#2a2a2a]">
+              <tr>
+                <th className="py-3 px-4">Brand</th>
+                <th className="py-3 px-3">Orders</th>
+                <th className="py-3 px-3 font-mono">Gross Sales</th>
+                <th className="py-3 px-3 font-mono">30% Platform Cut</th>
+                <th className="py-3 px-3 font-mono">70% Net Payout</th>
+                <th className="py-3 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#2a2a2a]">
+              {(cycleData?.rows || []).length > 0 ? (
+                (cycleData?.rows || []).map((row: any) => {
+                  const sym = row.primaryCurrency === 'INR' ? '₹' : '$'
+                  return (
+                    <tr key={row.brandId} className="hover:bg-[#181818]/60 transition">
+                      <td className="py-3 px-4">
+                        <div className="text-white font-semibold">{row.brandName}</div>
+                        <div className="text-[10px] text-zinc-500 font-mono">{row.recipientEmail || 'No payout email'}</div>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-zinc-300">{row.orderCount}</td>
+                      <td className="py-3 px-3 font-mono text-white">{sym}{Number(row.grossPrimary).toFixed(2)}</td>
+                      <td className="py-3 px-3 font-mono text-zinc-400">-{sym}{Number(row.platformFeePrimary).toFixed(2)}</td>
+                      <td className="py-3 px-3 font-mono font-bold text-white">{sym}{Number(row.netPrimary).toFixed(2)}</td>
+                      <td className="py-3 px-4 text-right">
+                        {row.alreadySettled ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded text-[10px] font-bold uppercase bg-[#202020] text-zinc-300 border border-[#383838]">
+                            Settled
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSettlingBrand(row)
+                              setUtrInput('')
+                              setMethodInput(row.primaryCurrency === 'INR' ? 'UPI / IMPS / NEFT' : 'Wire / PayPal')
+                            }}
+                            className="px-3 py-1.5 rounded bg-white text-black text-[11px] font-bold hover:bg-zinc-200 transition cursor-pointer"
+                          >
+                            Settle &amp; Email
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })
+              ) : (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-zinc-500 text-xs">
+                    No paid orders recorded in this 15th-to-15th cycle yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {settlingBrand && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              startTransition(async () => {
+                const res = await settleBrandCyclePayoutAction({
+                  brandId: settlingBrand.brandId,
+                  utrOrRef: utrInput.trim() || `UTR-${Date.now().toString(36).toUpperCase()}`,
+                  method: methodInput,
+                  currency: settlingBrand.primaryCurrency,
+                  grossAmount: settlingBrand.grossPrimary,
+                  platformFeePercent: settlingBrand.platformFeePercent,
+                  netAmount: settlingBrand.netPrimary,
+                  recipientEmail: settlingBrand.recipientEmail,
+                  brandName: settlingBrand.brandName,
+                })
+                if (res.success) {
+                  setNotification({
+                    text: `Settled ${settlingBrand.brandName} (#${res.settlementId}) and sent Settlement Report email!`,
+                    type: 'success',
+                  })
+                  setSettlingBrand(null)
+                  const [pReload, sReload, cReload] = await Promise.all([
+                    getAdminPayoutsAction(),
+                    getSettlementOverviewAction(),
+                    getCycleBrandBreakdownAction(),
+                  ])
+                  if (pReload.success) setPayouts(pReload.payouts)
+                  if (sReload.success) setSettlement(sReload.data)
+                  if (cReload.success) setCycleData(cReload)
+                } else {
+                  setNotification({ text: res.error || 'Settlement failed', type: 'error' })
+                }
+              })
+            }}
+            className="mt-4 p-4 rounded-lg bg-[#181818] border border-[#2a2a2a] flex flex-col sm:flex-row gap-3 items-end"
+          >
+            <div className="flex-1 w-full">
+              <label className="block text-[10px] font-mono uppercase text-zinc-400 mb-1">
+                Settling {settlingBrand.brandName} — UTR / Transaction Reference
+              </label>
+              <input
+                type="text"
+                value={utrInput}
+                onChange={(e) => setUtrInput(e.target.value)}
+                placeholder="e.g. AXISCN1567496428"
+                className="w-full px-3 py-2 rounded bg-[#121212] border border-[#2a2a2a] text-xs text-white"
+              />
+            </div>
+            <div className="w-full sm:w-48">
+              <label className="block text-[10px] font-mono uppercase text-zinc-400 mb-1">Method</label>
+              <input
+                type="text"
+                value={methodInput}
+                onChange={(e) => setMethodInput(e.target.value)}
+                className="w-full px-3 py-2 rounded bg-[#121212] border border-[#2a2a2a] text-xs text-white"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                disabled={isPending}
+                className="px-4 py-2 rounded bg-white text-black text-xs font-bold hover:bg-zinc-200 transition cursor-pointer"
+              >
+                {isPending ? 'Settling...' : 'Confirm & Send Report'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettlingBrand(null)}
+                className="px-3 py-2 rounded bg-[#202020] text-zinc-300 text-xs font-semibold border border-[#2a2a2a] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
       </div>
 
       {/* Payouts Table */}
