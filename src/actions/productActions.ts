@@ -2,9 +2,47 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { logAdminActivity } from '@/lib/audit'
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache'
+
+function safeRevalidateTag(tag: string) {
+  try {
+    ;(revalidateTag as any)(tag, 'max')
+  } catch {
+    try {
+      ;(revalidateTag as any)(tag)
+    } catch {}
+  }
+}
 import { requireAuthenticatedStaff } from '@/lib/auth'
 import { sendProductPublishedEmail } from '@/lib/ses/creatorSettlementEmail'
+
+const getCachedAdminProducts = unstable_cache(
+  async (search: string, brandId: string, productType: string, isActiveStr: string, page: number, pageSize: number) => {
+    const supabase = getAdminClient()
+    const from = (page - 1) * pageSize
+    const to = from + pageSize - 1
+
+    let query = supabase
+      .from('products')
+      .select('*, brands(id, name, slug, logo_url), categories(id, name, slug), serial_keys(id)', { count: 'exact' })
+
+    if (search) query = query.ilike('name', `%${search}%`)
+    if (brandId) query = query.eq('brand_id', brandId)
+    if (productType) query = query.eq('product_type', productType)
+    if (isActiveStr === 'true') query = query.eq('is_active', true)
+    if (isActiveStr === 'false') query = query.eq('is_active', false)
+
+    query = query.order('created_at', { ascending: false }).range(from, to)
+    const { data, count, error } = await query
+    if (error) {
+      console.error('Error fetching admin products:', error)
+      return { success: false, error: error.message, products: [], total: 0 }
+    }
+    return { success: true, products: data || [], total: count || 0 }
+  },
+  ['toyapp-admin-products-v1'],
+  { revalidate: 300, tags: ['toyapp-products'] }
+)
 
 export async function getAdminProductsAction(params?: {
   search?: string
@@ -16,39 +54,14 @@ export async function getAdminProductsAction(params?: {
 }) {
   try {
     await requireAuthenticatedStaff('products')
-    const supabase = getAdminClient()
-    const page = params?.page || 1
-    const pageSize = params?.pageSize || 25
-    const from = (page - 1) * pageSize
-    const to = from + pageSize - 1
-
-    let query = supabase
-      .from('products')
-      .select('*, brands(id, name, slug, logo_url), categories(id, name, slug), serial_keys(id)', { count: 'exact' })
-
-    if (params?.search?.trim()) {
-      query = query.ilike('name', `%${params.search.trim()}%`)
-    }
-    if (params?.brandId) {
-      query = query.eq('brand_id', params.brandId)
-    }
-    if (params?.productType) {
-      query = query.eq('product_type', params.productType)
-    }
-    if (typeof params?.isActive === 'boolean') {
-      query = query.eq('is_active', params.isActive)
-    }
-
-    query = query.order('created_at', { ascending: false }).range(from, to)
-
-    const { data, count, error } = await query
-
-    if (error) {
-      console.error('Error fetching admin products:', error)
-      return { success: false, error: error.message, products: [], total: 0 }
-    }
-
-    return { success: true, products: data || [], total: count || 0 }
+    return await getCachedAdminProducts(
+      params?.search?.trim() || '',
+      params?.brandId || '',
+      params?.productType || '',
+      typeof params?.isActive === 'boolean' ? String(params.isActive) : '',
+      params?.page || 1,
+      params?.pageSize || 25
+    )
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to fetch products', products: [], total: 0 }
   }
@@ -131,6 +144,8 @@ export async function toggleProductActiveAction(productId: string, currentStatus
     }
 
     revalidatePath('/products')
+    safeRevalidateTag('toyapp-products')
+    safeRevalidateTag('toyapp-analytics')
     return { success: true, is_active: newStatus }
   } catch (err: any) {
     return { success: false, error: err.message }
@@ -159,6 +174,8 @@ export async function toggleProductFeaturedAction(productId: string, currentFeat
     })
 
     revalidatePath('/products')
+    safeRevalidateTag('toyapp-products')
+    safeRevalidateTag('toyapp-analytics')
     return { success: true, is_featured: newFeatured }
   } catch (err: any) {
     return { success: false, error: err.message }
@@ -220,6 +237,8 @@ export async function upsertAdminProductAction(productData: any, staffEmail?: st
     })
 
     revalidatePath('/products')
+    safeRevalidateTag('toyapp-products')
+    safeRevalidateTag('toyapp-analytics')
     return { success: true, product: result.data }
   } catch (err: any) {
     return { success: false, error: err.message }

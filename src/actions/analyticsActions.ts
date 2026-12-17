@@ -1,5 +1,6 @@
 'use server'
 
+import { unstable_cache } from 'next/cache'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { getTursoClient } from '@/lib/turso/client'
 import { requireAuthenticatedStaff } from '@/lib/auth'
@@ -86,13 +87,8 @@ export interface EcosystemOverviewData {
   }>
 }
 
-export async function getDashboardAnalyticsAction(): Promise<{
-  success: boolean
-  error?: string
-  data?: EcosystemOverviewData
-}> {
-  try {
-    await requireAuthenticatedStaff('analytics')
+const getCachedDashboardAnalytics = unstable_cache(
+  async (): Promise<{ success: boolean; error?: string; data?: EcosystemOverviewData }> => {
     const supabase = getAdminClient()
 
     // 1. Fetch Parallel Counts
@@ -433,6 +429,19 @@ export async function getDashboardAnalyticsAction(): Promise<{
         countryTraffic,
       },
     }
+  },
+  ['toyapp-dashboard-analytics-v1'],
+  { revalidate: 300, tags: ['toyapp-analytics'] }
+)
+
+export async function getDashboardAnalyticsAction(): Promise<{
+  success: boolean
+  error?: string
+  data?: EcosystemOverviewData
+}> {
+  try {
+    await requireAuthenticatedStaff('analytics')
+    return await getCachedDashboardAnalytics()
   } catch (err: any) {
     console.error('getDashboardAnalyticsAction error:', err)
     return { success: false, error: err.message }

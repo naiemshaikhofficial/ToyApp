@@ -2,7 +2,17 @@
 
 import { getTursoClient } from '@/lib/turso/client'
 import { logAdminActivity } from '@/lib/audit'
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache'
+
+function safeRevalidateTag(tag: string) {
+  try {
+    ;(revalidateTag as any)(tag, 'max')
+  } catch {
+    try {
+      ;(revalidateTag as any)(tag)
+    } catch {}
+  }
+}
 import { requireAuthenticatedStaff } from '@/lib/auth'
 
 export interface TursoNewsArticle {
@@ -27,52 +37,40 @@ export interface TursoNewsArticle {
   is_featured: number
 }
 
-export async function getTursoNewsAction(params?: {
-  page?: number
-  pageSize?: number
-  category?: string
-  badge?: string
-  search?: string
-  featuredOnly?: boolean
-}) {
-  try {
-    await requireAuthenticatedStaff('news')
+const getCachedTursoNews = unstable_cache(
+  async (page: number, pageSize: number, category: string, badge: string, search: string, featuredOnly: boolean) => {
     const client = getTursoClient()
-    const page = params?.page || 1
-    const pageSize = params?.pageSize || 20
     const offset = (page - 1) * pageSize
 
     let whereClauses: string[] = []
     let args: any[] = []
 
-    if (params?.category && params.category !== 'ALL') {
+    if (category && category !== 'ALL') {
       whereClauses.push('category = ?')
-      args.push(params.category)
+      args.push(category)
     }
 
-    if (params?.badge && params.badge !== 'ALL') {
+    if (badge && badge !== 'ALL') {
       whereClauses.push('badge = ?')
-      args.push(params.badge)
+      args.push(badge)
     }
 
-    if (params?.featuredOnly) {
+    if (featuredOnly) {
       whereClauses.push('is_featured = 1')
     }
 
-    if (params?.search?.trim()) {
-      const term = `%${params.search.trim()}%`
+    if (search) {
+      const term = `%${search}%`
       whereClauses.push('(title LIKE ? OR slug LIKE ? OR source_name LIKE ? OR excerpt LIKE ?)')
       args.push(term, term, term, term)
     }
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : ''
 
-    // 1. Get Count
     const countSql = `SELECT count(*) as total FROM news_articles ${whereSql}`
     const countRes = await client.execute({ sql: countSql, args })
     const total = Number(countRes.rows[0]?.total || 0)
 
-    // 2. Get Paginated Records
     const querySql = `
       SELECT id, slug, title, excerpt, content, category, badge, cover_image,
              author_name, author_role, reading_time, source_name, source_url,
@@ -106,6 +104,29 @@ export async function getTursoNewsAction(params?: {
     }))
 
     return { success: true, data: articles, total }
+  },
+  ['toyapp-turso-news-v1'],
+  { revalidate: 300, tags: ['toyapp-news'] }
+)
+
+export async function getTursoNewsAction(params?: {
+  page?: number
+  pageSize?: number
+  category?: string
+  badge?: string
+  search?: string
+  featuredOnly?: boolean
+}) {
+  try {
+    await requireAuthenticatedStaff('news')
+    return await getCachedTursoNews(
+      params?.page || 1,
+      params?.pageSize || 20,
+      params?.category || 'ALL',
+      params?.badge || 'ALL',
+      params?.search?.trim() || '',
+      Boolean(params?.featuredOnly)
+    )
   } catch (err: any) {
     console.error('getTursoNewsAction error:', err)
     return { success: false, error: err.message || 'Failed to fetch Turso news articles', data: [], total: 0 }
@@ -136,6 +157,8 @@ export async function toggleTursoNewsFeaturedAction(
     })
 
     revalidatePath('/news')
+    safeRevalidateTag('toyapp-news')
+    safeRevalidateTag('toyapp-analytics')
     return { success: true, is_featured: nextVal }
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to toggle featured status' }
@@ -161,6 +184,8 @@ export async function deleteTursoNewsAction(articleId: string, staffEmail?: stri
     })
 
     revalidatePath('/news')
+    safeRevalidateTag('toyapp-news')
+    safeRevalidateTag('toyapp-analytics')
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to delete Turso news article' }
@@ -237,6 +262,8 @@ export async function createTursoNewsAction(data: {
     })
 
     revalidatePath('/news')
+    safeRevalidateTag('toyapp-news')
+    safeRevalidateTag('toyapp-analytics')
     return { success: true, id }
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to create Turso news article' }
@@ -271,6 +298,8 @@ export async function triggerTursoNewsSyncAction(staffEmail?: string) {
     })
 
     revalidatePath('/news')
+    safeRevalidateTag('toyapp-news')
+    safeRevalidateTag('toyapp-analytics')
     return { success: true, status: res.status }
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to ping news sync API' }
