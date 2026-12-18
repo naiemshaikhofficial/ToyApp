@@ -34,6 +34,14 @@ async function handleWeeklyCron(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  const force = req.nextUrl.searchParams.get('force') === 'true'
+  if (!force) {
+    return NextResponse.json({
+      skipped: true,
+      reason: 'Automated ToyApp weekly digest is disabled (handled by Producer Toy News Worker).',
+    })
+  }
+
   const cfg = getD1NewsletterConfig()
   if (!cfg) {
     return NextResponse.json({ error: 'Cloudflare D1 not configured' }, { status: 500 })
@@ -47,7 +55,6 @@ async function handleWeeklyCron(req: NextRequest) {
     })
   }
 
-  const force = req.nextUrl.searchParams.get('force') === 'true'
   if (!force) {
     const nowDate = new Date()
     const currentDay = WEEKDAYS_UTC[nowDate.getUTCDay()]
